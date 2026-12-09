@@ -1,0 +1,166 @@
+"""Shared capture helpers used by every provider."""
+import os
+import re
+
+from playwright.sync_api import Error as PWError
+from playwright.sync_api import TimeoutError as PWTimeout
+
+
+class RunCancelled(Exception):
+    """Raised inside a run when the user pressed Cancel."""
+
+
+class SiteUnavailable(Exception):
+    """The site is down, blocked, or refusing automated browsers."""
+
+
+def slugify(text, maxlen=60):
+    text = re.sub(r"[^A-Za-z0-9]+", "-", str(text)).strip("-").lower()
+    return text[:maxlen] or "page"
+
+
+class CaptureContext:
+    """One browser page plus numbering, saving, error handling and cancel checks."""
+
+    def __init__(self, page, out_dir, log, record_shot, is_cancelled, settings):
+        self.page = page
+        self.out_dir = out_dir
+        self.log = log
+        self.record_shot = record_shot
+        self.is_cancelled = is_cancelled
+        self.settings = settings
+        self.seq = 0
+        self.shot_count = 0
+        self.error_count = 0
+        self._consecutive_errors = 0
+        self.consent_selector = "#onetrust-accept-btn-handler"
+        os.makedirs(out_dir, exist_ok=True)
+
+    # ---- control -------------------------------------------------------
+    def check_cancel(self):
+        if self.is_cancelled():
+            raise RunCancelled()
+
+    def setting_on(self, key, default=True):
+        v = self.settings.get(key)
+        return default if v is None else str(v) not in ("0", "", "false", "False")
+
+    # ---- navigation ----------------------------------------------------
+    def goto(self, url, settle_ms=1500):
+        """Open a URL, retrying once on a 5xx response or timeout."""
+        last = None
+        for attempt in (1, 2):
+            self.check_cancel()
+            try:
+                resp = self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                status = resp.status if resp else 0
+                if status >= 500 and attempt == 1:
+                    self.log(f"HTTP {status} for {url}; retrying once", "WARNING")
+                    self.page.wait_for_timeout(2000)
+                    continue
+                self.page.wait_for_timeout(settle_ms)
+                self.dismiss_cookies()
+                return status
+            except (PWTimeout, PWError) as exc:
+                last = exc
+                if attempt == 1:
+                    self.log(f"Navigation problem for {url}: {str(exc).splitlines()[0]}; retrying once", "WARNING")
+                    self.page.wait_for_timeout(2000)
+        raise last or RuntimeError(f"Could not open {url}")
+
+    def dismiss_cookies(self, wait_ms=400):
+        try:
+            loc = self.page.locator(self.consent_selector).first
+            loc.wait_for(state="visible", timeout=wait_ms)
+            loc.click(timeout=2000)
+            self.page.wait_for_timeout(500)
+            self.log("Dismissed cookie banner")
+        except Exception:
+            pass
+
+    def prepare_full_page(self):
+        """Scroll top-to-bottom so lazy images load, then return to the top."""
+        page = self.page
+        try:
+            height = page.evaluate("document.documentElement.scrollHeight")
+            y = 0
+            while y < height:
+                self.check_cancel()
+                page.evaluate(f"window.scrollTo(0, {y})")
+                page.wait_for_timeout(350)
+                y += 450
+                height = page.evaluate("document.documentElement.scrollHeight")
+            try:
+                page.wait_for_load_state("networkidle", timeout=5000)
+            except PWTimeout:
+                pass
+            # images that are still downloading would show up blank in the screenshot
+            page.wait_for_function(
+                "() => [...document.images].every(i => !i.src || i.complete)", timeout=8000)
+        except (PWError, PWTimeout):
+            pass
+        try:
+            page.evaluate("window.scrollTo(0, 0)")
+            page.wait_for_timeout(600)
+        except PWError:
+            pass
+
+    # ---- saving --------------------------------------------------------
+    def _next_name(self, section, label, error=False):
+        self.seq += 1
+        tag = "ERROR" if error else section
+        return f"{self.seq:03d}_{tag}_{slugify(label)}.png"
+
+    def shot(self, label, section, full_page=True, locator=None, url=None):
+        """Save a screenshot and record it. Returns the filename."""
+        self.check_cancel()
+        name = self._next_name(section, label)
+        path = os.path.join(self.out_dir, name)
+        if locator is not None:
+            self.page.wait_for_timeout(300)
+            locator.screenshot(path=path, timeout=15000)
+        else:
+            if full_page:
+                self.prepare_full_page()
+            self.page.screenshot(path=path, full_page=full_page, timeout=30000)
+        self.shot_count += 1
+        self._consecutive_errors = 0
+        self.record_shot(self.seq, name, label, section, url or self.page.url, False)
+        self.log(f"Captured {name} ({section})")
+        return name
+
+    def record_error(self, label, section, exc, url=None):
+        """Log a failure, keep a screenshot of what the browser showed, count it."""
+        self.error_count += 1
+        self._consecutive_errors += 1
+        msg = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
+        self.log(f"{section} / {label} failed: {msg}", "ERROR")
+        try:
+            name = self._next_name(section, label, error=True)
+            self.page.screenshot(path=os.path.join(self.out_dir, name), timeout=10000)
+            self.record_shot(self.seq, name, label, section, url or self.page.url, True)
+        except Exception:
+            pass
+        if self._consecutive_errors >= 5:
+            self.check_site_available()
+            self._consecutive_errors = 0
+
+    def check_site_available(self, url=None):
+        """Raise SiteUnavailable if the site answers with an error or not at all."""
+        target = url or self.page.url
+        try:
+            resp = self.page.request.get(target, timeout=20000)
+            if resp.status >= 500 or resp.status in (401, 403, 429, 451):
+                raise SiteUnavailable(f"{target} answered HTTP {resp.status}")
+        except SiteUnavailable:
+            raise
+        except Exception as exc:
+            raise SiteUnavailable(f"{target} not reachable: {str(exc).splitlines()[0]}")
+
+
+class BaseProvider:
+    """Every provider has a key and a run() that captures into a CaptureContext."""
+    key = ""
+
+    def run(self, ctx, urls, options):
+        raise NotImplementedError

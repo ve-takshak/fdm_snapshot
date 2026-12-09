@@ -1,0 +1,101 @@
+{% macro render_shot_card(s, folder, gallery_id, show_run_link=False, eager=True) -%}
+{%- set sec = s.section or 'other' -%}
+{%- set sec_label = SECTION_SHORT.get(sec, sec) -%}
+{%- set display_label = s.label or s.filename -%}
+{%- set img_url = url_for('serve_shot', rel=folder ~ '/' ~ s.filename) -%}
+{%- set run_label = ('Run #' ~ s.run_id ~ ' · ' ~ s.provider_name) if show_run_link else '' -%}
+{%- set placeholder = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' -%}
+<figure class="shot-card{{ ' err' if s.is_error }}"
+        data-section="{{ sec }}"
+        data-error="{{ '1' if s.is_error else '0' }}"
+        data-search="{{ (display_label ~ ' ' ~ s.filename ~ ' ' ~ (s.url or '') ~ ' ' ~ sec ~ ' ' ~ sec_label)|lower }}">
+  <div class="shot-media">
+    <a class="shot-link"
+       href="{{ img_url }}"
+       data-fancybox="{{ gallery_id }}"
+       data-thumb-src="{{ img_url }}"
+       data-filename="{{ s.filename }}"
+       data-label="{{ display_label }}"
+       data-section="{{ sec }}"
+       data-section-label="{{ sec_label }}"
+       data-error="{{ '1' if s.is_error else '0' }}"
+       {% if s.url %}data-url="{{ s.url }}"{% endif %}
+       {% if run_label %}data-run-label="{{ run_label }}"{% endif %}>
+      {% if eager %}
+      <img loading="lazy" decoding="async" src="{{ img_url }}" alt="{{ display_label }}">
+      {% else %}
+      <img loading="lazy" decoding="async" src="{{ placeholder }}" data-src="{{ img_url }}" alt="{{ display_label }}">
+      {% endif %}
+      <span class="shot-zoom">Inspect</span>
+    </a>
+    <a class="shot-dl" href="{{ img_url }}" download="{{ s.filename }}" title="Download screenshot" aria-label="Download screenshot">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+    </a>
+  </div>
+  <figcaption>
+    <div class="shot-title-row">
+      <span class="shot-label" title="{{ display_label }}">{{ display_label }}</span>
+      {%- set badge_text = 'error' if s.is_error else sec_label -%}
+      {%- set has_page_url = s.url and (s.url.startswith('http://') or s.url.startswith('https://')) -%}
+      {% if has_page_url %}
+      <a class="shot-sec shot-sec-link{{ ' is-err' if s.is_error }}" href="{{ s.url }}" target="_blank" rel="noopener noreferrer" title="Open page: {{ s.url }}">{{ badge_text }} <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 14 20 4M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+      {% else %}
+      <span class="shot-sec{{ ' is-err' if s.is_error }}">{{ badge_text }}</span>
+      {% endif %}
+    </div>
+    {% if show_run_link %}
+    <div class="shot-meta-links">
+      <a href="{{ url_for('run_detail', run_id=s.run_id) }}#screenshots">Run #{{ s.run_id }}{% if s.provider_name %} &middot; {{ s.provider_name }}{% endif %}</a>
+    </div>
+    {% endif %}
+  </figcaption>
+</figure>
+{%- endmacro %}
+
+{% macro render_shot_summary(page, per_page, shots_len, total_count, total_pages, id_attr='') -%}
+<div class="muted"{% if id_attr %} id="{{ id_attr }}"{% endif %}>
+  {% if total_count %}
+    {% set start_idx = (page - 1) * per_page + 1 %}
+    {% set end_idx = start_idx + shots_len - 1 %}
+    Showing {{ start_idx }}&ndash;{{ end_idx }} of {{ total_count }} screenshot{{ '' if total_count == 1 else 's' }}
+    {% if total_pages > 1 %} &middot; Page {{ page }} of {{ total_pages }}{% endif %}
+  {% else %}
+    0 screenshots
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro render_pagination(page, total_pages, endpoint, query_args, anchor='') -%}
+{% if total_pages > 1 %}
+<nav class="pagination" aria-label="Screenshot pages">
+  {% if page > 1 %}
+  <a class="page-btn" href="{{ url_for(endpoint, **dict(query_args, page=(page - 1 if page - 1 > 1 else None))) }}{{ anchor }}">&larr; Previous</a>
+  {% else %}
+  <span class="page-btn disabled">&larr; Previous</span>
+  {% endif %}
+
+  <div class="page-numbers">
+    {% set ns = namespace(last=0) %}
+    {% for p in range(1, total_pages + 1) %}
+      {% if p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
+        {% if ns.last and p - ns.last > 1 %}
+        <span class="page-ellipsis">&hellip;</span>
+        {% endif %}
+        {% if p == page %}
+        <span class="page-btn active" aria-current="page">{{ p }}</span>
+        {% else %}
+        <a class="page-btn" href="{{ url_for(endpoint, **dict(query_args, page=(p if p > 1 else None))) }}{{ anchor }}">{{ p }}</a>
+        {% endif %}
+        {% set ns.last = p %}
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  {% if page < total_pages %}
+  <a class="page-btn" href="{{ url_for(endpoint, **dict(query_args, page=page + 1)) }}{{ anchor }}">Next &rarr;</a>
+  {% else %}
+  <span class="page-btn disabled">Next &rarr;</span>
+  {% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}

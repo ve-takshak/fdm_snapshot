@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Snapshoting{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>Dashboard</h1>
+    <div class="pagehead-sub">Monitor configured providers, launch capture runs and inspect screenshots</div>
+  </div>
+  <div class="pagehead-actions">
+    <a class="btn-link" href="{{ url_for('gallery') }}">Browse Gallery</a>
+    <a class="btn-link" href="{{ url_for('runs') }}">All History</a>
+  </div>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Providers</div>
+    <div class="stat-value">{{ summary.providers }}</div>
+    <div class="stat-sub">Configured sites</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Runs</div>
+    <div class="stat-value">{{ summary.runs }}</div>
+    <div class="stat-sub">Executed captures</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Screenshots</div>
+    <div class="stat-value">{{ summary.screenshots }}</div>
+    <div class="stat-sub">Captured across all runs</div>
+  </div>
+</div>
+
+<h2>Providers</h2>
+{% if not cards %}
+  <section class="card"><p class="muted">No providers are set up yet.</p></section>
+{% else %}
+<div class="cards">
+  {% for c in cards %}
+  <div class="pcard">
+    <div class="pcard-head">
+      <div>
+        <h2><a href="{{ url_for('provider_detail', key=c.p.key) }}" style="color:inherit;text-decoration:none">{{ c.p.name }}</a></h2>
+        <a class="site" href="{{ c.p.base_url }}" target="_blank" rel="noopener noreferrer">{{ c.p.base_url }} &nearr;</a>
+      </div>
+      {% if c.last %}
+      <a class="badge {{ c.last.status }}" href="{{ url_for('run_detail', run_id=c.last.id) }}">#{{ c.last.id }} &middot; {{ STATUS_LABELS.get(c.last.status, c.last.status) }}</a>
+      {% else %}
+      <span class="badge">Idle</span>
+      {% endif %}
+    </div>
+
+    <div class="pcard-metrics">
+      <div>
+        <div class="m-label">Enabled URLs</div>
+        <div class="m-val">{{ c.urls }} <span class="muted">/ {{ c.total_urls }}</span></div>
+      </div>
+      <div>
+        <div class="m-label">Total Runs</div>
+        <div class="m-val">{{ c.total }}</div>
+      </div>
+      <div>
+        <div class="m-label">Last Shots</div>
+        <div class="m-val">{{ c.last.screenshot_count if c.last else 0 }}</div>
+      </div>
+    </div>
+
+    <div class="pcard-foot">
+      <span class="muted">
+        {% if c.last %}Last: {{ c.last.started_at[:16].replace('T', ' ') }} UTC{% else %}No runs yet{% endif %}
+      </span>
+      <div class="pcard-actions">
+        {% if c.last and c.last.screenshot_count %}
+        <a class="btn-link sm" href="{{ url_for('run_detail', run_id=c.last.id) }}#screenshots">Latest shots</a>
+        {% endif %}
+        <a class="btn-link primary sm" href="{{ url_for('provider_detail', key=c.p.key) }}">Open &rarr;</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Recent runs</h2>
+    <a class="btn-link sm" href="{{ url_for('runs') }}">View all history</a>
+  </div>
+  {% if recent_runs %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>Provider</th><th>Started (UTC)</th><th>Status</th><th>Screenshots</th><th>Errors</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for r in recent_runs %}
+        <tr>
+          <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
+          <td><a href="{{ url_for('provider_detail', key=r.provider_key) }}">{{ r.provider_name }}</a></td>
+          <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
+          <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+          <td>{{ r.screenshot_count }}</td>
+          <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+          <td class="nowrap">
+            <a class="btn-link sm" href="{{ url_for('run_detail', run_id=r.id) }}#screenshots">View</a>
+            <a class="btn-link sm" href="{{ url_for('gallery', provider=r.provider_key, run_id=r.id) }}">Gallery</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No runs recorded yet. Open a provider above to start your first capture.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Snapshoting{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fancybox/fancybox.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ url_for('dashboard') }}">
+    <span class="brand-dot"></span>
+    Snapshoting
+  </a>
+  <nav>
+    <a class="{{ 'active' if request.endpoint == 'dashboard' }}" href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a class="{{ 'active' if request.endpoint == 'gallery' }}" href="{{ url_for('gallery') }}">Gallery</a>
+    <a class="{{ 'active' if request.endpoint in ('runs', 'run_detail') }}" href="{{ url_for('runs') }}">History</a>
+  </nav>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='vendor/fancybox/fancybox.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='gallery.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

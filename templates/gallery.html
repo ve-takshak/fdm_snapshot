@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination with context %}
+{% block title %}Gallery{% endblock %}
+{% block content %}
+{% set base_args = {
+  'provider': selected_provider or None,
+  'run_id': selected_run_id or None,
+  'section': selected_section or None,
+  'q': search_query or None,
+  'per_page': (per_page if per_page != 25 else None)
+} %}
+
+<div class="pagehead">
+  <div>
+    <h1>Gallery</h1>
+    <div class="pagehead-sub">Browse captured screenshots across providers, runs and pages</div>
+  </div>
+</div>
+
+<section class="card">
+  <form method="get" action="{{ url_for('gallery') }}" class="filter-form">
+    <label>Provider
+      <select name="provider" onchange="this.form.submit()">
+        <option value="">All providers</option>
+        {% for p in providers %}
+        <option value="{{ p.key }}" {{ 'selected' if selected_provider == p.key }}>{{ p.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Run
+      <select name="run_id" onchange="this.form.submit()">
+        <option value="">All recent runs</option>
+        {% for r in available_runs %}
+        <option value="{{ r.id }}" {{ 'selected' if selected_run_id == r.id }}>
+          #{{ r.id }} &middot; {{ r.provider_name }} ({{ r.started_at[:16].replace('T', ' ') }})
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Section
+      <select name="section" onchange="this.form.submit()">
+        <option value="">All sections</option>
+        {% for sec in sections %}
+        <option value="{{ sec }}" {{ 'selected' if selected_section == sec }}>{{ SECTION_SHORT.get(sec, sec) }}</option>
+        {% endfor %}
+        <option value="errors" {{ 'selected' if selected_section == 'errors' }}>Errors only</option>
+      </select>
+    </label>
+    <label>Search
+      <input name="q" value="{{ search_query }}" placeholder="Page or URL...">
+    </label>
+    <label style="flex:0 0 110px;min-width:110px">Per page
+      <select name="per_page" onchange="this.form.submit()">
+        {% for n in (25, 50, 100) %}
+        <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="primary" type="submit">Apply</button>
+    {% if selected_provider or selected_run_id or selected_section or search_query or per_page != 25 %}
+    <a class="btn-link" href="{{ url_for('gallery') }}">Reset</a>
+    {% endif %}
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>Screenshots</h2>
+      {{ render_shot_summary(page, per_page, shots|length, total_count, total_pages) }}
+    </div>
+    <div class="gallery-controls">
+      <button type="button" class="primary" id="gallery-open-viewer" {% if not shots %}disabled{% endif %}>Open viewer</button>
+    </div>
+  </div>
+
+  <div class="gallery-toolbar">
+    <div class="filter-pills">
+      <a class="pill-btn {{ 'active' if not selected_section }}" href="{{ url_for('gallery', **dict(base_args, section=None)) }}">All <span class="pill-count">{{ all_count }}</span></a>
+      {% for sec in sections %}
+        {% set cnt = section_counts.get(sec, 0) %}
+        {% if cnt or selected_section == sec %}
+        <a class="pill-btn {{ 'active' if selected_section == sec }}" href="{{ url_for('gallery', **dict(base_args, section=sec)) }}">{{ SECTION_SHORT.get(sec, sec) }} <span class="pill-count">{{ cnt }}</span></a>
+        {% endif %}
+      {% endfor %}
+      {% if error_count or selected_section == 'errors' %}
+      <a class="pill-btn {{ 'active' if selected_section == 'errors' }}" href="{{ url_for('gallery', **dict(base_args, section='errors')) }}">Errors <span class="pill-count">{{ error_count }}</span></a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if shots %}
+  <div id="gallery-grid" class="gallery">
+    {% for s in shots %}
+    {{ render_shot_card(s, s.folder, 'gallery', show_run_link=True, eager=(loop.index0 < 8)) }}
+    {% endfor %}
+  </div>
+  {% else %}
+  <p id="gallery-empty" class="muted">No screenshots match the current filters.</p>
+  {% endif %}
+
+  {{ render_pagination(page, total_pages, 'gallery', base_args) }}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var btn = document.getElementById('gallery-open-viewer');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    var first = document.querySelector('#gallery-grid a[data-fancybox]');
+    if (first) first.click();
+  });
+})();
+</script>
+{% endblock %}

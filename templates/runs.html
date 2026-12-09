@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>History</h1>
+    <div class="pagehead-sub">All capture runs across providers, with logs and cleanup controls</div>
+  </div>
+  <div class="pagehead-actions">
+    <a class="btn-link" href="{{ url_for('gallery') }}">Browse Gallery</a>
+  </div>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total Runs</div>
+    <div class="stat-value">{{ stats.total }}</div>
+    <div class="stat-sub">Recorded in history</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Completed Cleanly</div>
+    <div class="stat-value">{{ stats.done }}</div>
+    <div class="stat-sub">Zero capture errors</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Runs With Issues</div>
+    <div class="stat-value">{{ stats.issues }}</div>
+    <div class="stat-sub">Partial, failed or unavailable</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Screenshots</div>
+    <div class="stat-value">{{ stats.screenshots }}</div>
+    <div class="stat-sub">Saved PNG captures</div>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>All runs <span class="muted">({{ runs|length }})</span></h2>
+    <form method="post" action="{{ url_for('runs_cleanup') }}" class="gallery-controls">
+      <label class="inline muted">Delete older than <input type="number" name="days" min="1" class="small" placeholder="30"> days</label>
+      <button class="danger sm" onclick="return confirm('Delete old runs and their screenshots?')">Clean up</button>
+    </form>
+  </div>
+  {% if runs %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>Provider</th><th>Started (UTC)</th><th>Status</th><th>Screenshots</th><th>Errors</th><th>Folder</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for r in runs %}
+        <tr>
+          <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
+          <td><a href="{{ url_for('provider_detail', key=r.provider_key) }}">{{ r.provider_name }}</a></td>
+          <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
+          <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+          <td>{{ r.screenshot_count }}</td>
+          <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+          <td class="mono">screenshots/{{ r.folder }}</td>
+          <td class="nowrap">
+            <a class="btn-link sm" href="{{ url_for('run_detail', run_id=r.id) }}#screenshots">View</a>
+            <a class="btn-link sm" href="{{ url_for('gallery', provider=r.provider_key, run_id=r.id) }}">Gallery</a>
+            {% if r.status not in ('queued', 'running') %}
+            <form method="post" action="{{ url_for('run_delete', run_id=r.id) }}" style="display:inline">
+              <button class="danger sm" onclick="return confirm('Delete run #{{ r.id }} and its screenshots?')">Delete</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No runs yet.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,481 @@
+{% extends "base.html" %}
+{% from "_gallery.html" import render_shot_card with context %}
+{% block title %}{{ provider.name }}{% endblock %}
+{% block content %}
+{% set enabled_count = urls|selectattr('enabled')|list|length %}
+{% set browser_label = {'chrome': 'Google Chrome', 'msedge': 'Microsoft Edge'}.get(s.browser_channel, 'Built-in Chromium') %}
+
+<div class="crumbs"><a href="{{ url_for('dashboard') }}">Providers</a> &rsaquo; {{ provider.name }}</div>
+<div class="pagehead">
+  <div>
+    <h1>{{ provider.name }}</h1>
+    <div class="pagehead-sub"><a href="{{ provider.base_url }}" target="_blank" rel="noopener noreferrer">{{ provider.base_url }} &nearr;</a></div>
+  </div>
+  <div class="pagehead-actions">
+    <a class="btn-link" href="{{ url_for('gallery', provider=provider.key) }}">Browse Gallery</a>
+    {% if active %}
+    <a class="btn-link primary" href="{{ url_for('run_detail', run_id=active.id) }}">Watch active run #{{ active.id }}</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Enabled URLs</div>
+    <div class="stat-value">{{ enabled_count }} <span class="muted">/ {{ urls|length }}</span></div>
+    <div class="stat-sub">{{ urls|length - enabled_count }} disabled</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Runs</div>
+    <div class="stat-value">{{ total_runs }}</div>
+    <div class="stat-sub">{{ total_shots }} screenshots captured</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Browser Mode</div>
+    <div class="stat-value">{{ 'Hidden' if s.headless == '1' else 'Visible' }}</div>
+    <div class="stat-sub">{{ browser_label }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Last Run</div>
+    <div class="stat-value">
+      {% if runs %}
+        <a class="badge {{ runs[0].status }}" href="{{ url_for('run_detail', run_id=runs[0].id) }}">#{{ runs[0].id }} &middot; {{ STATUS_LABELS.get(runs[0].status, runs[0].status) }}</a>
+      {% else %}
+        <span class="muted">Never</span>
+      {% endif %}
+    </div>
+    <div class="stat-sub">
+      {% if runs %}
+        Run #{{ runs[0].id }} &middot; {{ runs[0].started_at[:16].replace('T', ' ') }} UTC
+      {% else %}
+        No runs yet
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist" id="provider-tabs">
+  <button type="button" class="tab-btn active" role="tab" data-tab="overview">Overview &amp; Capture</button>
+  <button type="button" class="tab-btn" role="tab" data-tab="runs">Runs <span class="tab-count">{{ total_runs }}</span></button>
+  <button type="button" class="tab-btn" role="tab" data-tab="urls">URLs <span class="tab-count">{{ urls|length }}</span></button>
+  <button type="button" class="tab-btn" role="tab" data-tab="settings">Settings</button>
+</div>
+
+<div class="tab-panel" data-panel="overview">
+  <div class="split-grid">
+    <section class="card" id="capture">
+      <h2>Start a capture</h2>
+      {% if active %}
+        <p class="flash ok">A run is already in progress. <a href="{{ url_for('run_detail', run_id=active.id) }}">Watch run #{{ active.id }}</a></p>
+      {% else %}
+      <form method="post" action="{{ url_for('start') }}">
+        <input type="hidden" name="provider" value="{{ provider.key }}">
+        <div class="checks-stack">
+          {% for sec in sections %}
+            <label><input type="checkbox" name="sec_{{ sec }}" checked> {{ section_labels[sec] }}</label>
+          {% endfor %}
+        </div>
+        <div class="row">
+          <label class="inline">Only first <input type="number" name="limit" min="1" class="small" placeholder="all"> URLs</label>
+          <span class="muted">(quick test; blank = all)</span>
+        </div>
+        <button class="primary" type="submit">Start capture</button>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if latest_shot_run and latest_shots %}
+    <section class="card" id="latest-screenshots">
+      <div class="card-head">
+        <div>
+          <h2>Latest screenshots</h2>
+          <div class="muted">Run #{{ latest_shot_run.id }} &middot; {{ latest_shot_run.started_at[:16].replace('T', ' ') }} UTC &middot; showing {{ latest_shots|length }} of {{ latest_shot_run.screenshot_count + latest_shot_run.error_count }}</div>
+        </div>
+        <div class="gallery-controls">
+          <button type="button" class="primary sm" id="provider-open-viewer">Open viewer</button>
+          <a class="btn-link sm" href="{{ url_for('run_detail', run_id=latest_shot_run.id) }}#screenshots">All in Run #{{ latest_shot_run.id }}</a>
+        </div>
+      </div>
+      <div id="provider-gallery" class="gallery">
+        {% for s in latest_shots %}
+        {{ render_shot_card(s, latest_shot_run.folder, 'provider-latest', eager=(loop.index0 < 8)) }}
+        {% endfor %}
+      </div>
+    </section>
+    {% else %}
+    <section class="card">
+      <h2>Latest screenshots</h2>
+      <p class="muted">No screenshots captured yet for {{ provider.name }}. Start a capture on the left to inspect pages.</p>
+    </section>
+    {% endif %}
+  </div>
+</div>
+
+<div class="tab-panel" data-panel="runs" hidden>
+  <section class="card" id="runs">
+    <div class="card-head">
+      <h2>Recent runs <span class="muted">({{ runs|length }}{% if total_runs > runs|length %} of {{ total_runs }}{% endif %})</span></h2>
+      <a class="btn-link sm" href="{{ url_for('runs') }}">All history</a>
+    </div>
+    {% if runs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Started (UTC)</th><th>Status</th><th>Screenshots</th><th>Errors</th><th>Folder</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for r in runs %}
+          <tr>
+            <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
+            <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
+            <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+            <td>{{ r.screenshot_count }}</td>
+            <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+            <td class="mono">screenshots/{{ r.folder }}</td>
+            <td class="nowrap">
+              <a class="btn-link sm" href="{{ url_for('run_detail', run_id=r.id) }}#screenshots">View</a>
+              <a class="btn-link sm" href="{{ url_for('gallery', provider=provider.key, run_id=r.id) }}">Gallery</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <p class="muted">No runs yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="tab-panel" data-panel="urls" hidden>
+  <section class="card" id="urls">
+    <div class="card-head">
+      <div>
+        <h2>URLs to capture</h2>
+        <div class="muted">{{ enabled_count }} enabled of {{ urls|length }} configured pages &middot; drag &#8942;&#8942; or use arrows to change capture order <span id="url-order-status" class="order-status"></span></div>
+      </div>
+      <div class="gallery-controls">
+        <input id="url-filter" class="gallery-search" type="search" placeholder="Filter pages or URLs...">
+        <button type="button" id="add-url-row">+ Add row</button>
+        <button type="submit" form="urls-bulk-form" class="primary">Save changes</button>
+      </div>
+    </div>
+
+    <form id="urls-bulk-form" method="post">
+      <input type="hidden" name="action" value="save_urls">
+      <div class="table-wrap">
+        <table id="urls-table">
+          <thead>
+            <tr>
+              <th class="nowrap">Order</th>
+              <th class="nowrap"><label class="inline" title="Toggle all visible"><input type="checkbox" id="urls-toggle-all"> On</label></th>
+              <th>Page name</th>
+              <th>URL</th>
+              <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion shots</th>
+              <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider shots</th>
+              <th class="nowrap" title="Mark this URL as a product page (e.g. /shop/apple/iphone-17). Product-page steps will be added to the run later.">Product page</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in urls %}
+            <tr data-url-id="{{ u.id }}" data-url-search="{{ (u.name ~ ' ' ~ u.url)|lower }}">
+              <td class="nowrap url-order-cell">
+                <input type="hidden" name="url_id" value="{{ u.id }}">
+                <span class="drag-handle" title="Drag to reorder" aria-label="Drag to reorder">&#8942;&#8942;</span>
+                <span class="url-seq muted">{{ loop.index }}</span>
+                <button type="button" class="sm icon-btn url-move-up" title="Move up" aria-label="Move up" {{ 'disabled' if loop.first }}>&uarr;</button>
+                <button type="button" class="sm icon-btn url-move-down" title="Move down" aria-label="Move down" {{ 'disabled' if loop.last }}>&darr;</button>
+              </td>
+              <td><input type="checkbox" class="url-enabled-chk" name="enabled_{{ u.id }}" {{ 'checked' if u.enabled }}></td>
+              <td><input name="name_{{ u.id }}" value="{{ u.name }}"></td>
+              <td><input name="url_{{ u.id }}" value="{{ u.url }}" class="wide"></td>
+              <td class="center"><input type="checkbox" name="accordion_{{ u.id }}" {{ 'checked' if u.accordion_shots }}></td>
+              <td class="center"><input type="checkbox" name="slider_{{ u.id }}" {{ 'checked' if u.slider_shots }}></td>
+              <td class="center"><input type="checkbox" name="product_{{ u.id }}" {{ 'checked' if u.is_product }}></td>
+              <td class="nowrap">
+                <button type="submit" class="sm danger" form="del-{{ u.id }}" name="action" value="delete_url" onclick="return confirm('Delete this URL?')">Delete</button>
+              </td>
+            </tr>
+            {% endfor %}
+            <tr class="new-url-row" data-new-idx="0">
+              <td class="nowrap"><span class="badge">New</span><input type="hidden" name="new_idx" value="0"></td>
+              <td><input type="checkbox" class="url-enabled-chk" name="new_enabled_0" checked></td>
+              <td><input name="new_name_0" placeholder="New page name"></td>
+              <td><input name="new_url_0" placeholder="https://..." class="wide"></td>
+              <td class="center"><input type="checkbox" name="new_accordion_0" checked></td>
+              <td class="center"><input type="checkbox" name="new_slider_0" checked></td>
+              <td class="center"><input type="checkbox" name="new_product_0"></td>
+              <td class="nowrap">
+                <button type="button" class="sm danger remove-new-row" title="Clear or remove row">Remove</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="bulk-actions">
+        <button type="button" id="add-url-row-bottom">+ Add another URL</button>
+        <button type="submit" class="primary">Save changes</button>
+      </div>
+    </form>
+
+    {% for u in urls %}
+    <form id="del-{{ u.id }}" method="post"><input type="hidden" name="url_id" value="{{ u.id }}"></form>
+    {% endfor %}
+  </section>
+</div>
+
+<div class="tab-panel" data-panel="settings" hidden>
+  <section class="card" id="settings">
+    <h2>Screenshot settings</h2>
+    <form method="post">
+      <input type="hidden" name="action" value="save_settings">
+      <div class="grid2">
+        <label>Provider name <input name="name" value="{{ provider.name }}"></label>
+        <label>Website <input name="base_url" value="{{ provider.base_url }}"></label>
+      </div>
+      <div class="checks-stack">
+        <label><input type="checkbox" name="headless" {{ 'checked' if s.headless == '1' }}> Hide the browser window</label>
+        <label><input type="checkbox" name="capture_banners" {{ 'checked' if s.capture_banners == '1' }}> Capture sliding banners</label>
+        <label><input type="checkbox" name="capture_menu" {{ 'checked' if s.capture_menu == '1' }}> Capture menus</label>
+        <label><input type="checkbox" name="capture_footer" {{ 'checked' if s.capture_footer == '1' }}> Capture footer</label>
+      </div>
+      <div class="grid2">
+        <label>Browser
+          <select name="browser_channel">
+            <option value="" {{ 'selected' if not s.browser_channel }}>Built-in Chromium</option>
+            <option value="chrome" {{ 'selected' if s.browser_channel == 'chrome' }}>Installed Google Chrome</option>
+            <option value="msedge" {{ 'selected' if s.browser_channel == 'msedge' }}>Installed Microsoft Edge</option>
+          </select>
+        </label>
+        <label>Keep history for (days, 0 = forever) <input type="number" min="0" name="retention_days" value="{{ s.retention_days }}"></label>
+      </div>
+      <p><button class="primary" type="submit">Save settings</button></p>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabsEl = document.getElementById('provider-tabs');
+  var panels = document.querySelectorAll('.tab-panel[data-panel]');
+  var validTabs = { overview: true, runs: true, urls: true, settings: true };
+
+  function normalizeTab(hash) {
+    var key = (hash || '').replace(/^#/, '').toLowerCase();
+    if (key === 'capture' || key === 'latest-screenshots') return 'overview';
+    return validTabs[key] ? key : 'overview';
+  }
+
+  function activateTab(tab, updateHash) {
+    tabsEl.querySelectorAll('.tab-btn[data-tab]').forEach(function (btn) {
+      var active = btn.dataset.tab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    panels.forEach(function (panel) {
+      panel.hidden = panel.dataset.panel !== tab;
+    });
+    if (updateHash) {
+      history.replaceState(null, '', '#' + tab);
+    }
+  }
+
+  tabsEl.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.tab-btn[data-tab]');
+    if (!btn) return;
+    activateTab(btn.dataset.tab, true);
+  });
+
+  window.addEventListener('hashchange', function () {
+    activateTab(normalizeTab(window.location.hash), false);
+  });
+
+  activateTab(normalizeTab(window.location.hash), false);
+
+  var urlFilter = document.getElementById('url-filter');
+  var urlsBody = document.querySelector('#urls-table tbody');
+  var orderStatus = document.getElementById('url-order-status');
+  var reorderUrl = "{{ url_for('reorder_urls', key=provider.key) }}";
+  var statusTimer = null;
+
+  function setOrderStatus(msg, isErr) {
+    if (!orderStatus) return;
+    orderStatus.textContent = msg ? '· ' + msg : '';
+    orderStatus.className = 'order-status' + (isErr ? ' is-err' : '');
+    clearTimeout(statusTimer);
+    if (msg) {
+      statusTimer = setTimeout(function () { orderStatus.textContent = ''; }, 2200);
+    }
+  }
+
+  function refreshOrderUI() {
+    if (!urlsBody) return;
+    var rows = Array.prototype.slice.call(urlsBody.querySelectorAll('tr[data-url-id]'));
+    var filtered = urlFilter && urlFilter.value.trim() !== '';
+    rows.forEach(function (row, idx) {
+      var seq = row.querySelector('.url-seq');
+      if (seq) seq.textContent = String(idx + 1);
+      var up = row.querySelector('.url-move-up');
+      var down = row.querySelector('.url-move-down');
+      if (up) up.disabled = filtered || idx === 0;
+      if (down) down.disabled = filtered || idx === rows.length - 1;
+      var handle = row.querySelector('.drag-handle');
+      if (handle) handle.classList.toggle('disabled', filtered);
+    });
+  }
+
+  function saveOrder() {
+    if (!urlsBody) return;
+    var order = Array.prototype.map.call(
+      urlsBody.querySelectorAll('tr[data-url-id]'),
+      function (row) { return Number(row.dataset.urlId); }
+    );
+    fetch(reorderUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: order })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function () {
+      setOrderStatus('Order saved', false);
+    }).catch(function () {
+      setOrderStatus('Could not save order', true);
+    });
+  }
+
+  if (urlFilter && urlsBody) {
+    urlFilter.addEventListener('input', function () {
+      var q = urlFilter.value.trim().toLowerCase();
+      urlsBody.querySelectorAll('tr[data-url-search]').forEach(function (row) {
+        row.hidden = q !== '' && row.dataset.urlSearch.indexOf(q) === -1;
+      });
+      refreshOrderUI();
+    });
+  }
+
+  if (urlsBody) {
+    var draggedRow = null;
+    var nextNewIdx = 1;
+
+    function addNewRow() {
+      var idx = nextNewIdx++;
+      var tr = document.createElement('tr');
+      tr.className = 'new-url-row';
+      tr.dataset.newIdx = String(idx);
+      tr.innerHTML =
+        '<td class="nowrap"><span class="badge">New</span><input type="hidden" name="new_idx" value="' + idx + '"></td>' +
+        '<td><input type="checkbox" class="url-enabled-chk" name="new_enabled_' + idx + '" checked></td>' +
+        '<td><input name="new_name_' + idx + '" placeholder="New page name"></td>' +
+        '<td><input name="new_url_' + idx + '" placeholder="https://..." class="wide"></td>' +
+        '<td class="center"><input type="checkbox" name="new_accordion_' + idx + '" checked></td>' +
+        '<td class="center"><input type="checkbox" name="new_slider_' + idx + '" checked></td>' +
+        '<td class="center"><input type="checkbox" name="new_product_' + idx + '"></td>' +
+        '<td class="nowrap"><button type="button" class="sm danger remove-new-row" title="Remove row">Remove</button></td>';
+      urlsBody.appendChild(tr);
+      var nameInput = tr.querySelector('input[name="new_name_' + idx + '"]');
+      if (nameInput) nameInput.focus();
+    }
+
+    var addTop = document.getElementById('add-url-row');
+    var addBottom = document.getElementById('add-url-row-bottom');
+    if (addTop) addTop.addEventListener('click', addNewRow);
+    if (addBottom) addBottom.addEventListener('click', addNewRow);
+
+    var toggleAll = document.getElementById('urls-toggle-all');
+    if (toggleAll) {
+      toggleAll.addEventListener('change', function () {
+        var checked = toggleAll.checked;
+        urlsBody.querySelectorAll('tr:not([hidden]) .url-enabled-chk').forEach(function (chk) {
+          chk.checked = checked;
+        });
+      });
+    }
+
+    urlsBody.addEventListener('click', function (ev) {
+      var rm = ev.target.closest('.remove-new-row');
+      if (rm) {
+        var newRow = rm.closest('tr.new-url-row');
+        if (!newRow) return;
+        if (urlsBody.querySelectorAll('tr.new-url-row').length > 1) {
+          newRow.remove();
+        } else {
+          newRow.querySelectorAll('input[type="text"], input:not([type="checkbox"]):not([type="hidden"])').forEach(function (inp) {
+            inp.value = '';
+          });
+        }
+        return;
+      }
+
+      var up = ev.target.closest('.url-move-up');
+      var down = ev.target.closest('.url-move-down');
+      if (!up && !down) return;
+      var row = ev.target.closest('tr[data-url-id]');
+      if (!row) return;
+      if (up && row.previousElementSibling && row.previousElementSibling.dataset.urlId) {
+        urlsBody.insertBefore(row, row.previousElementSibling);
+      } else if (down && row.nextElementSibling && row.nextElementSibling.dataset.urlId) {
+        urlsBody.insertBefore(row.nextElementSibling, row);
+      } else {
+        return;
+      }
+      refreshOrderUI();
+      saveOrder();
+    });
+
+    urlsBody.addEventListener('pointerdown', function (ev) {
+      var handle = ev.target.closest('.drag-handle');
+      if (!handle || handle.classList.contains('disabled')) return;
+      var row = handle.closest('tr[data-url-id]');
+      if (row) row.draggable = true;
+    });
+
+    urlsBody.addEventListener('pointerup', function () {
+      urlsBody.querySelectorAll('tr[draggable="true"]').forEach(function (r) { r.draggable = false; });
+    });
+
+    urlsBody.addEventListener('dragstart', function (ev) {
+      var row = ev.target.closest('tr[data-url-id]');
+      if (!row || !row.draggable) { ev.preventDefault(); return; }
+      draggedRow = row;
+      row.classList.add('is-dragging');
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = 'move';
+        ev.dataTransfer.setData('text/plain', row.dataset.urlId);
+      }
+    });
+
+    urlsBody.addEventListener('dragover', function (ev) {
+      if (!draggedRow) return;
+      var target = ev.target.closest('tr[data-url-id]');
+      if (!target || target === draggedRow) return;
+      ev.preventDefault();
+      var rect = target.getBoundingClientRect();
+      var after = ev.clientY > rect.top + rect.height / 2;
+      urlsBody.insertBefore(draggedRow, after ? target.nextElementSibling : target);
+    });
+
+    urlsBody.addEventListener('dragend', function () {
+      if (draggedRow) {
+        draggedRow.classList.remove('is-dragging');
+        draggedRow.draggable = false;
+        draggedRow = null;
+        refreshOrderUI();
+        saveOrder();
+      }
+    });
+  }
+
+  var openViewerBtn = document.getElementById('provider-open-viewer');
+  if (openViewerBtn) {
+    openViewerBtn.addEventListener('click', function () {
+      var first = document.querySelector('#provider-gallery a[data-fancybox]');
+      if (first) first.click();
+    });
+  }
+})();
+</script>
+{% endblock %}

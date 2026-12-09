@@ -1,0 +1,199 @@
+"""SQLite storage: providers, URLs, settings, runs and screenshot records."""
+import ctypes
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DOCS_DIR = os.path.join(BASE_DIR, "docs")
+DATA_DIR = os.path.join(BASE_DIR, "data")
+SCREENSHOT_DIR = os.path.join(BASE_DIR, "screenshots")
+DB_PATH = os.path.join(DATA_DIR, "snapshoting.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS providers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_urls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    accordion_shots INTEGER NOT NULL DEFAULT 1,
+    slider_shots INTEGER NOT NULL DEFAULT 1,
+    is_product INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS provider_settings (
+    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (provider_id, key)
+);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    folder TEXT,
+    screenshot_count INTEGER NOT NULL DEFAULT 0,
+    error_count INTEGER NOT NULL DEFAULT 0,
+    options TEXT,
+    run_date TEXT,
+    pid INTEGER,
+    log TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS screenshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    filename TEXT NOT NULL,
+    label TEXT,
+    section TEXT,
+    url TEXT,
+    is_error INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+"""
+
+DEFAULT_SETTINGS = {
+    "headless": "1",
+    "capture_menu": "1",
+    "capture_banners": "1",
+    "capture_footer": "1",
+    "browser_channel": "",      # "", "chrome" or "msedge"
+    "retention_days": "0",      # 0 = keep everything
+}
+
+# Providers seeded on first start. URLs come from the .xlsx in docs/ (columns: PAGES, URL).
+PROVIDER_SEEDS = [
+    {
+        "key": "tesco",
+        "name": "Tesco Mobile",
+        "base_url": "https://www.tescomobile.com/",
+        "excel": "Tesco url.xlsx",
+        # Rows the sheet lists without a URL; filled in from what the site actually serves.
+        "url_fallbacks": {
+            "Shop page": "https://www.tescomobile.com/shop",
+            "Special offers": "https://www.tescomobile.com/special-offers",
+        },
+        "settings": {},
+    },
+]
+
+
+def utcnow():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def connect():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+@contextmanager
+def get_db():
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _read_excel_urls(path, fallbacks):
+    import openpyxl
+    rows = []
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    ws = wb.active
+    for i, row in enumerate(ws.iter_rows(values_only=True)):
+        if i == 0 or not row or not row[0]:
+            continue
+        name = str(row[0]).replace("�", "-").strip()
+        url = str(row[1]).strip() if len(row) > 1 and row[1] else fallbacks.get(name, "")
+        if url:
+            rows.append((name, url))
+    wb.close()
+    return rows
+
+
+def _seed_provider(conn, seed):
+    cur = conn.execute(
+        "INSERT INTO providers (key, name, base_url) VALUES (?,?,?)",
+        (seed["key"], seed["name"], seed["base_url"]),
+    )
+    pid = cur.lastrowid
+    settings = dict(DEFAULT_SETTINGS)
+    settings.update(seed.get("settings", {}))
+    for k, v in settings.items():
+        conn.execute("INSERT INTO provider_settings VALUES (?,?,?)", (pid, k, v))
+    path = os.path.join(DOCS_DIR, seed["excel"])
+    if os.path.exists(path):
+        for order, (name, url) in enumerate(_read_excel_urls(path, seed.get("url_fallbacks", {})), 1):
+            conn.execute(
+                "INSERT INTO provider_urls (provider_id, name, url, sort_order) VALUES (?,?,?,?)",
+                (pid, name, url, order),
+            )
+
+
+def _process_alive(pid):
+    if not pid:
+        return False
+    if os.name == "nt":
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def init_db():
+    os.makedirs(SCREENSHOT_DIR, exist_ok=True)
+    with get_db() as conn:
+        conn.executescript(SCHEMA)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(provider_urls)")}
+        for col, default in (("accordion_shots", 1), ("slider_shots", 1), ("is_product", 0)):  # added later
+            if col not in cols:
+                conn.execute(f"ALTER TABLE provider_urls ADD COLUMN {col} INTEGER NOT NULL DEFAULT {default}")
+        known = {r["key"] for r in conn.execute("SELECT key FROM providers")}
+        for seed in PROVIDER_SEEDS:
+            if seed["key"] not in known:
+                _seed_provider(conn, seed)
+        # Runs left "running" by a process that no longer exists can never finish.
+        for r in conn.execute("SELECT id, pid FROM runs WHERE status IN ('queued','running')").fetchall():
+            if not _process_alive(r["pid"]):
+                conn.execute(
+                    "UPDATE runs SET status='failed', finished_at=? WHERE id=?", (utcnow(), r["id"])
+                )
+
+
+def get_settings(conn, provider_id):
+    s = dict(DEFAULT_SETTINGS)
+    for r in conn.execute("SELECT key, value FROM provider_settings WHERE provider_id=?", (provider_id,)):
+        s[r["key"]] = r["value"]
+    return s
+
+
+def set_setting(conn, provider_id, key, value):
+    conn.execute(
+        "INSERT INTO provider_settings (provider_id, key, value) VALUES (?,?,?) "
+        "ON CONFLICT(provider_id, key) DO UPDATE SET value=excluded.value",
+        (provider_id, key, str(value)),
+    )

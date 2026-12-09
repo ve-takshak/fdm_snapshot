@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination with context %}
+{% block title %}Run #{{ run.id }}{% endblock %}
+{% block content %}
+{% set base_args = {
+  'run_id': run.id,
+  'section': selected_section or None,
+  'q': search_query or None,
+  'per_page': (per_page if per_page != 25 else None)
+} %}
+
+<div class="crumbs"><a href="{{ url_for('dashboard') }}">Providers</a> &rsaquo; <a href="{{ url_for('provider_detail', key=run.provider_key) }}">{{ run.provider_name }}</a> &rsaquo; Run #{{ run.id }}</div>
+
+<div class="pagehead">
+  <div>
+    <h1>Run #{{ run.id }} &middot; {{ run.provider_name }}</h1>
+    <div class="pagehead-sub">Started {{ run.started_at.replace('T', ' ').replace('Z', '') }} UTC &middot; <span class="mono">screenshots/{{ run.folder }}</span></div>
+  </div>
+  <div class="pagehead-actions">
+    <form method="post" action="{{ url_for('open_folder', run_id=run.id) }}" style="display:inline"><button>Open folder</button></form>
+    <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
+    {% if run.status in ('queued', 'running') %}
+    <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" id="cancel-form" style="display:inline"><button class="danger">Cancel run</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Status</div>
+    <div class="stat-value"><span id="badge" class="badge {{ run.status }}">{{ STATUS_LABELS.get(run.status, run.status) }}</span></div>
+    <div class="stat-sub">Capture state</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Screenshots</div>
+    <div class="stat-value" id="count">{{ run.screenshot_count }}</div>
+    <div class="stat-sub">Saved images</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Errors</div>
+    <div class="stat-value" id="errors">{{ run.error_count }}</div>
+    <div class="stat-sub">Failed steps</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Folder</div>
+    <div class="stat-value mono" style="font-size:14px;word-break:break-all">screenshots/{{ run.folder }}</div>
+    <div class="stat-sub">Local output path</div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist" id="run-tabs">
+  <button type="button" class="tab-btn active" role="tab" data-tab="screenshots">Screenshots <span class="tab-count" id="tab-shot-count">{{ all_count }}</span></button>
+  <button type="button" class="tab-btn" role="tab" data-tab="log">Execution Log</button>
+</div>
+
+<div class="tab-panel" data-panel="screenshots">
+  <section class="card" id="screenshots">
+    <div class="card-head">
+      <div>
+        <h2>Screenshots</h2>
+        {{ render_shot_summary(page, per_page, shots|length, total_count, total_pages, id_attr='shot-summary') }}
+      </div>
+      <form method="get" action="{{ url_for('run_detail', run_id=run.id) }}#screenshots" class="gallery-controls">
+        {% if selected_section %}<input type="hidden" name="section" value="{{ selected_section }}">{% endif %}
+        <input name="q" value="{{ search_query }}" class="gallery-search" type="search" placeholder="Search page or URL...">
+        <select name="per_page" onchange="this.form.submit()" aria-label="Screenshots per page">
+          {% for n in (25, 50, 100) %}
+          <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }} / page</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Apply</button>
+        {% if selected_section or search_query or per_page != 25 %}
+        <a class="btn-link" href="{{ url_for('run_detail', run_id=run.id) }}#screenshots">Reset</a>
+        {% endif %}
+        <button type="button" class="primary" id="open-viewer" {% if not shots %}disabled{% endif %}>Open viewer</button>
+      </form>
+    </div>
+
+    <div id="shot-toolbar" class="gallery-toolbar">
+      <div class="filter-pills">
+        <a class="pill-btn {{ 'active' if not selected_section }}" data-pill-section="all" href="{{ url_for('run_detail', **dict(base_args, section=None)) }}#screenshots">All <span class="pill-count">{{ all_count }}</span></a>
+        {% for sec in sections %}
+          {% set cnt = section_counts.get(sec, 0) %}
+          <a class="pill-btn {{ 'active' if selected_section == sec }}" data-pill-section="{{ sec }}" href="{{ url_for('run_detail', **dict(base_args, section=sec)) }}#screenshots" {% if not cnt and selected_section != sec %}hidden{% endif %}>{{ SECTION_SHORT.get(sec, sec) }} <span class="pill-count">{{ cnt }}</span></a>
+        {% endfor %}
+        <a class="pill-btn {{ 'active' if selected_section == 'errors' }}" data-pill-section="errors" href="{{ url_for('run_detail', **dict(base_args, section='errors')) }}#screenshots" {% if not error_count and selected_section != 'errors' %}hidden{% endif %}>Errors <span class="pill-count">{{ error_count }}</span></a>
+      </div>
+    </div>
+
+    <div id="gallery" class="gallery">
+      {% for s in shots %}
+      {{ render_shot_card(s, run.folder, 'run-' ~ run.id, eager=(loop.index0 < 8)) }}
+      {% endfor %}
+    </div>
+    <p id="gallery-empty" class="muted" {% if shots %}hidden{% endif %}>No screenshots match the current filter.</p>
+
+    {{ render_pagination(page, total_pages, 'run_detail', base_args, anchor='#screenshots') }}
+  </section>
+</div>
+
+<div class="tab-panel" data-panel="log" hidden>
+  <section class="card">
+    <h2>Execution Log</h2>
+    <pre id="log" class="log">{{ run.log }}</pre>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabsEl = document.getElementById('run-tabs');
+  var panels = document.querySelectorAll('.tab-panel[data-panel]');
+  function activateTab(tab, updateHash) {
+    var target = tab === 'log' ? 'log' : 'screenshots';
+    tabsEl.querySelectorAll('.tab-btn[data-tab]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.tab === target);
+    });
+    panels.forEach(function (panel) {
+      panel.hidden = panel.dataset.panel !== target;
+    });
+    if (updateHash) history.replaceState(null, '', '#' + target);
+  }
+  tabsEl.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.tab-btn[data-tab]');
+    if (btn) activateTab(btn.dataset.tab, true);
+  });
+  activateTab((window.location.hash || '').replace(/^#/, ''), false);
+
+  var galleryEl = document.getElementById('gallery');
+  var openBtn = document.getElementById('open-viewer');
+  if (openBtn && galleryEl) {
+    openBtn.addEventListener('click', function () {
+      var first = galleryEl.querySelector('a[data-fancybox]');
+      if (first) first.click();
+    });
+  }
+
+  var active = {{ 'true' if run.status in ('queued', 'running') else 'false' }};
+  if (!active) return;
+
+  var last = {{ max_seq }};
+  var page = {{ page }};
+  var perPage = {{ per_page }};
+  var totalPages = {{ total_pages }};
+  var totalCount = {{ total_count }};
+  var allCount = {{ all_count }};
+  var errCount = {{ error_count }};
+  var secCounts = {{ section_counts | tojson }};
+  var activeSection = {{ selected_section | tojson }};
+  var searchQuery = {{ search_query.lower() | tojson }};
+  var base = "{{ url_for('serve_shot', rel=run.folder ~ '/') }}";
+  var sectionLabels = {{ SECTION_SHORT | tojson }};
+
+  function matchesActiveFilter(s) {
+    if (activeSection === 'errors' && !s.is_error) return false;
+    if (activeSection && activeSection !== 'errors' && (s.section || 'other') !== activeSection) return false;
+    if (searchQuery) {
+      var hay = [s.label || '', s.filename || '', s.url || ''].join(' ').toLowerCase();
+      if (hay.indexOf(searchQuery) === -1) return false;
+    }
+    return true;
+  }
+
+  function updateSummaryAndPills() {
+    var tabCount = document.getElementById('tab-shot-count');
+    if (tabCount) tabCount.textContent = String(allCount);
+
+    document.querySelectorAll('#shot-toolbar [data-pill-section]').forEach(function (pill) {
+      var key = pill.dataset.pillSection;
+      var cnt = key === 'all' ? allCount : (key === 'errors' ? errCount : (secCounts[key] || 0));
+      var span = pill.querySelector('.pill-count');
+      if (span) span.textContent = String(cnt);
+      if (key !== 'all') pill.hidden = (cnt === 0 && activeSection !== key);
+    });
+
+    totalPages = Math.max(1, Math.ceil(totalCount / perPage));
+    var summary = document.getElementById('shot-summary');
+    if (summary) {
+      if (totalCount === 0) {
+        summary.textContent = '0 screenshots';
+      } else {
+        var shownLen = galleryEl ? galleryEl.querySelectorAll('figure.shot-card').length : 0;
+        var startIdx = (page - 1) * perPage + 1;
+        var endIdx = startIdx + Math.max(0, shownLen - 1);
+        summary.textContent = 'Showing ' + startIdx + '\u2013' + endIdx + ' of ' + totalCount +
+          ' screenshot' + (totalCount === 1 ? '' : 's') +
+          (totalPages > 1 ? ' \u00b7 Page ' + page + ' of ' + totalPages : '');
+      }
+    }
+  }
+
+  function tick() {
+    fetch("{{ url_for('run_status', run_id=run.id) }}?after=" + last).then(function (r) { return r.json(); }).then(function (d) {
+      var b = document.getElementById('badge'); b.textContent = d.status_label; b.className = 'badge ' + d.status;
+      document.getElementById('count').textContent = d.screenshot_count;
+      document.getElementById('errors').textContent = d.error_count;
+      document.getElementById('log').textContent = d.log;
+
+      d.shots.forEach(function (s) {
+        last = s.seq;
+        allCount += 1;
+        var sec = s.section || 'other';
+        secCounts[sec] = (secCounts[sec] || 0) + 1;
+        if (s.is_error) errCount += 1;
+
+        if (matchesActiveFilter(s)) {
+          totalCount += 1;
+          if (page === totalPages && galleryEl && galleryEl.querySelectorAll('figure.shot-card').length < perPage) {
+            var fig = window.SnapshotingGallery.createShotFigure(s, {
+              baseUrl: base,
+              galleryId: 'run-{{ run.id }}',
+              sectionLabels: sectionLabels
+            });
+            galleryEl.appendChild(fig);
+            var img = fig.querySelector('img[data-src]');
+            if (img) window.SnapshotingGallery.observeLazyImage(img);
+            var emptyEl = document.getElementById('gallery-empty');
+            if (emptyEl) emptyEl.hidden = true;
+            if (openBtn) openBtn.disabled = false;
+          }
+        }
+      });
+
+      if (d.shots.length > 0) updateSummaryAndPills();
+      if (d.finished) { var c = document.getElementById('cancel-form'); if (c) c.remove(); return; }
+      setTimeout(tick, 2000);
+    }).catch(function () { setTimeout(tick, 4000); });
+  }
+  tick();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,60 @@
+"""Command-line runner: python cli.py list | python cli.py run tesco [--sections ...] [--limit N]"""
+import argparse
+import sys
+
+import db
+import runner
+from providers.common import ALL_SECTIONS
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Provider screenshot tool")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="list providers")
+    r = sub.add_parser("run", help="run a capture")
+    r.add_argument("provider")
+    r.add_argument("--sections", help=f"comma list of: {','.join(ALL_SECTIONS)}")
+    r.add_argument("--pages", help='only these URL-list entries, by page name, e.g. "Sim only products,Clubcard"')
+    r.add_argument("--limit", type=int, help="only the first N URLs of the list")
+    r.add_argument("--headed", action="store_true", help="show the browser")
+    r.add_argument("--headless", action="store_true", help="hide the browser")
+    args = ap.parse_args()
+
+    db.init_db()
+    with db.get_db() as conn:
+        if args.cmd == "list":
+            for p in conn.execute("SELECT * FROM providers ORDER BY id"):
+                n = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=?", (p["id"],)).fetchone()[0]
+                print(f"{p['key']:10} {p['name']:20} {p['base_url']}  ({n} URLs)")
+            return 0
+        p = conn.execute("SELECT id FROM providers WHERE key=?", (args.provider,)).fetchone()
+    if not p:
+        print(f"Unknown provider '{args.provider}'. Try: python cli.py list")
+        return 2
+    options = {}
+    if args.sections:
+        options["sections"] = [s.strip() for s in args.sections.split(",") if s.strip()]
+        bad = [s for s in options["sections"] if s not in ALL_SECTIONS]
+        if bad:
+            print(f"Unknown section(s): {', '.join(bad)}")
+            return 2
+    if args.pages:
+        options["pages"] = [x.strip() for x in args.pages.split(",") if x.strip()]
+    if args.limit:
+        options["limit"] = args.limit
+    if args.headed:
+        options["headless"] = False
+    if args.headless:
+        options["headless"] = True
+    run_id = runner.start_run(p["id"], options)
+    runner.wait_for_run(run_id)
+    with db.get_db() as conn:
+        run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    print(run["log"])
+    print(f"Status: {run['status']} | Screenshots: {run['screenshot_count']} | "
+          f"Errors: {run['error_count']} | Folder: screenshots/{run['folder']}")
+    return {"done": 0, "partial": 1}.get(run["status"], 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
