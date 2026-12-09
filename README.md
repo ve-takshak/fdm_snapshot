@@ -75,6 +75,15 @@ Use them to skip pages whose accordions or sliders are the same as another page'
 
 If a page has a "Show filter" control (Tesco listing pages), the tool opens the filter panel and clicks every "Show more" in it before taking the full-page screenshot, so the filter appears open in that one screenshot. There is no separate filter screenshot. The selectors are `filter_toggle_selector` and `filter_panel_selector` on the provider class.
 
+## Product pages
+
+Tick "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the tool:
+
+1. applies the fixed choices from `PRODUCT_FIXED` in `providers/tesco.py` (Pay monthly, Black, 256GB). Groups are matched by heading; a group that is not on the page is skipped, and if the colour is not found the darkest swatch is used. If the prices have not loaded, the page is reloaded up to 2 times;
+2. clicks "Show full overview" in the Overview tab, then takes the full-page screenshot;
+3. clicks every "Choose your data" option in turn and takes one full-width screenshot (page top down to the end of the price summary, no footer) for each (section `products`), closing the "extra £ per month with Clubcard" pop-ups first;
+The totals are only in the screenshots (the log also lists them per option). Nothing else is saved.
+
 ## Adding another provider
 
 1. Put its URL sheet in `docs/` (columns `PAGES`, `URL`) and add an entry to `PROVIDER_SEEDS` in `db.py`.

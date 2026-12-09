@@ -6,7 +6,7 @@
   'run_id': run.id,
   'section': selected_section or None,
   'q': search_query or None,
-  'per_page': (per_page if per_page != 25 else None)
+  'per_page': (per_page if per_page != 50 else None)
 } %}
 
 <div class="crumbs"><a href="{{ url_for('dashboard') }}">Providers</a> &rsaquo; <a href="{{ url_for('provider_detail', key=run.provider_key) }}">{{ run.provider_name }}</a> &rsaquo; Run #{{ run.id }}</div>
@@ -64,12 +64,12 @@
         {% if selected_section %}<input type="hidden" name="section" value="{{ selected_section }}">{% endif %}
         <input name="q" value="{{ search_query }}" class="gallery-search" type="search" placeholder="Search page or URL...">
         <select name="per_page" onchange="this.form.submit()" aria-label="Screenshots per page">
-          {% for n in (25, 50, 100) %}
+          {% for n in (50, 100) %}
           <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }} / page</option>
           {% endfor %}
         </select>
         <button type="submit">Apply</button>
-        {% if selected_section or search_query or per_page != 25 %}
+        {% if selected_section or search_query or per_page != 50 %}
         <a class="btn-link" href="{{ url_for('run_detail', run_id=run.id) }}#screenshots">Reset</a>
         {% endif %}
         <button type="button" class="primary" id="open-viewer" {% if not shots %}disabled{% endif %}>Open viewer</button>

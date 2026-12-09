@@ -7,7 +7,7 @@
   'run_id': selected_run_id or None,
   'section': selected_section or None,
   'q': search_query or None,
-  'per_page': (per_page if per_page != 25 else None)
+  'per_page': (per_page if per_page != 50 else None)
 } %}
 
 <div class="pagehead">
@@ -51,13 +51,13 @@
     </label>
     <label style="flex:0 0 110px;min-width:110px">Per page
       <select name="per_page" onchange="this.form.submit()">
-        {% for n in (25, 50, 100) %}
+        {% for n in (50, 100) %}
         <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }}</option>
         {% endfor %}
       </select>
     </label>
     <button class="primary" type="submit">Apply</button>
-    {% if selected_provider or selected_run_id or selected_section or search_query or per_page != 25 %}
+    {% if selected_provider or selected_run_id or selected_section or search_query or per_page != 50 %}
     <a class="btn-link" href="{{ url_for('gallery') }}">Reset</a>
     {% endif %}
   </form>

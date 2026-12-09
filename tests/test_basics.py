@@ -94,10 +94,10 @@ class BasicsTest(unittest.TestCase):
             p = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()
             run_id = conn.execute(
                 "INSERT INTO runs (provider_id, started_at, status, folder, screenshot_count, error_count, run_date) "
-                "VALUES (?, '2026-12-09T11:00:00Z', 'done', '2026-12-09/tesco', 30, 0, '2026-12-09')",
+                "VALUES (?, '2026-12-09T11:00:00Z', 'done', '2026-12-09/tesco', 60, 0, '2026-12-09')",
                 (p["id"],),
             ).lastrowid
-            for i in range(1, 31):
+            for i in range(1, 61):
                 conn.execute(
                     "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
                     "VALUES (?, ?, ?, ?, 'urls', 'https://www.tescomobile.com/shop', 0, '2026-12-09T11:00:01Z')",
@@ -108,35 +108,37 @@ class BasicsTest(unittest.TestCase):
             p1 = self.client.get(f"/gallery?run_id={run_id}")
             self.assertEqual(p1.status_code, 200)
             html1 = p1.get_data(as_text=True)
-            self.assertIn("Showing 1&ndash;25 of 30 screenshots", html1)
+            self.assertIn("Showing 1&ndash;50 of 60 screenshots", html1)
             self.assertIn("Page 1 of 2", html1)
             self.assertIn("data-src=", html1)
-            self.assertIn("Page 25", html1)
-            self.assertNotIn("Page 26", html1)
+            self.assertIn("Page 50", html1)
+            self.assertNotIn("Page 51", html1)
+            self.assertNotIn('<option value="25"', html1)
 
             p2 = self.client.get(f"/gallery?run_id={run_id}&page=2")
             self.assertEqual(p2.status_code, 200)
             html2 = p2.get_data(as_text=True)
-            self.assertIn("Showing 26&ndash;30 of 30 screenshots", html2)
-            self.assertIn("Page 26", html2)
-            self.assertIn("Page 30", html2)
+            self.assertIn("Showing 51&ndash;60 of 60 screenshots", html2)
+            self.assertIn("Page 51", html2)
+            self.assertIn("Page 60", html2)
 
             r1 = self.client.get(f"/runs/{run_id}")
             self.assertEqual(r1.status_code, 200)
             rhtml1 = r1.get_data(as_text=True)
-            self.assertIn("Showing 1&ndash;25 of 30 screenshots", rhtml1)
+            self.assertIn("Showing 1&ndash;50 of 60 screenshots", rhtml1)
             self.assertIn("Page 1 of 2", rhtml1)
-            self.assertIn("Page 25", rhtml1)
-            self.assertNotIn("Page 26", rhtml1)
+            self.assertIn("Page 50", rhtml1)
+            self.assertNotIn("Page 51", rhtml1)
+            self.assertNotIn('<option value="25"', rhtml1)
             self.assertIn('data-pill-section="urls"', rhtml1)
-            self.assertIn('<span class="pill-count">30</span>', rhtml1)
+            self.assertIn('<span class="pill-count">60</span>', rhtml1)
 
             r2 = self.client.get(f"/runs/{run_id}?page=2")
             self.assertEqual(r2.status_code, 200)
             rhtml2 = r2.get_data(as_text=True)
-            self.assertIn("Showing 26&ndash;30 of 30 screenshots", rhtml2)
-            self.assertIn("Page 26", rhtml2)
-            self.assertIn("Page 30", rhtml2)
+            self.assertIn("Showing 51&ndash;60 of 60 screenshots", rhtml2)
+            self.assertIn("Page 51", rhtml2)
+            self.assertIn("Page 60", rhtml2)
         finally:
             with db.get_db() as conn:
                 conn.execute("DELETE FROM runs WHERE id=?", (run_id,))

@@ -250,9 +250,9 @@ def reorder_urls(key):
 
 
 def _parse_pagination():
-    per_page = request.args.get("per_page", 25, type=int)
-    if per_page not in (25, 50, 100):
-        per_page = 25
+    per_page = request.args.get("per_page", 50, type=int)
+    if per_page not in (50, 100):
+        per_page = 50
     page = max(1, request.args.get("page", 1, type=int))
     return per_page, page
 

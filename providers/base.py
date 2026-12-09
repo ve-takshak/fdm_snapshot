@@ -111,7 +111,7 @@ class CaptureContext:
         tag = "ERROR" if error else section
         return f"{self.seq:03d}_{tag}_{slugify(label)}.png"
 
-    def shot(self, label, section, full_page=True, locator=None, url=None):
+    def shot(self, label, section, full_page=True, locator=None, url=None, clip=None):
         """Save a screenshot and record it. Returns the filename."""
         self.check_cancel()
         name = self._next_name(section, label)
@@ -119,6 +119,9 @@ class CaptureContext:
         if locator is not None:
             self.page.wait_for_timeout(300)
             locator.screenshot(path=path, timeout=15000)
+        elif clip is not None:
+            # a full-width slice of the page (x, y, width, height in page coordinates)
+            self.page.screenshot(path=path, full_page=True, clip=clip, timeout=30000)
         else:
             if full_page:
                 self.prepare_full_page()

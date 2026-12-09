@@ -29,6 +29,7 @@ class SiteProvider(BaseProvider):
     accordion_group_selector = ""    # the element that holds one accordion's items
     filter_toggle_selector = ""      # the "Show filter" control on listing pages
     filter_panel_selector = ""       # the filter panel that appears
+    listing_card_selector = ""       # a product card on listing pages; empty = no listing check
     max_accordion_shots = 40         # safety cap on per-section shots for one page
 
     # ---- run -----------------------------------------------------------
@@ -179,22 +180,38 @@ class SiteProvider(BaseProvider):
 
     # ---- URL list ------------------------------------------------------
     def _url_page(self, ctx, u):
-        for attempt in range(1, 4):
+        max_attempts = 5
+        for attempt in range(1, max_attempts + 1):
             status = ctx.goto(u["url"])
             if status >= 400:
                 raise RuntimeError(f"{u['url']} answered HTTP {status}")
+            # A product list that stays empty (grey placeholders) is a failed load, not a slow one:
+            # waiting longer does not help, loading the page again does.
+            if self._listing_loaded(ctx) is False:
+                if attempt < max_attempts:
+                    ctx.log(f"{u['name']}: the product list did not load; reloading the page ({attempt}/{max_attempts - 1})", "WARNING")
+                    continue
+                ctx.log(f"{u['name']}: the product list did not load even after {max_attempts - 1} reloads; capturing the page as it is", "WARNING")
             self._freeze_carousels(ctx)
             single = self._open_accordions(ctx)
             # The filter stays open so the full-page screenshot includes it. If the page has a filter
             # that will not open, its product list usually failed to load: load the page again.
             filter_state = self._open_filters(ctx)
-            if filter_state is not False:
+            ready = True
+            if u.get("is_product"):
+                self._product_prepare(ctx, u)
+                ready = self._product_ready(ctx)
+            if filter_state is not False and ready:
                 break
-            if attempt < 3:
-                ctx.log(f"{u['name']}: the filter did not open (page not fully loaded); reloading the page", "WARNING")
+            why = "the filter did not open" if filter_state is False else "the prices did not load"
+            if attempt < max_attempts:
+                ctx.log(f"{u['name']}: {why} (page not fully loaded); reloading the page", "WARNING")
             else:
-                ctx.log(f"{u['name']}: the filter still would not open; capturing the page without it", "WARNING")
+                ctx.log(f"{u['name']}: {why} even after reloading; capturing the page as it is", "WARNING")
         ctx.shot(u["name"], "urls", full_page=True, url=u["url"])
+        if u.get("is_product"):
+            self._product_offers(ctx, u)
+            self._product_variants(ctx, u)
         if ctx.setting_on("capture_banners") and u.get("slider_shots", 1):
             self._banners(ctx, u["name"])
         elif not u.get("slider_shots", 1):
@@ -203,6 +220,37 @@ class SiteProvider(BaseProvider):
             self._accordion_sections(ctx, u["name"], single)
         elif single:
             ctx.log(f"{u['name']}: separate accordion shots are switched off for this URL")
+
+    def _listing_loaded(self, ctx):
+        """None if this is not a product listing, True once product cards show, False if they never do."""
+        if not self.listing_card_selector or not self.filter_toggle_selector:
+            return None
+        page = ctx.page
+        # listing pages carry the filter button; other pages are not checked
+        toggle = page.locator(self.filter_toggle_selector)
+        if not toggle.count():
+            page.wait_for_timeout(1500)
+            if not toggle.count():
+                return None
+        try:
+            page.locator(self.listing_card_selector).first.wait_for(state="visible", timeout=8000)
+            return True
+        except PWTimeout:
+            return False
+
+    # ---- product pages (providers override these) ------------------------
+    def _product_prepare(self, ctx, u):
+        """Apply the fixed choices (pay type, colour, storage ...) before the full-page screenshot."""
+
+    def _product_ready(self, ctx):
+        """True when the product page has loaded its prices."""
+        return True
+
+    def _product_offers(self, ctx, u):
+        """Open each offer under the product image and take a screenshot of its side panel."""
+
+    def _product_variants(self, ctx, u):
+        """Step through the options of a product page, one screenshot each."""
 
     # ---- accordions ----------------------------------------------------
     _TAG_JS = """([hSel, gSel]) => {
