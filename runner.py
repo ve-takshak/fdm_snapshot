@@ -3,7 +3,7 @@ import json
 import os
 import shutil
 import threading
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from playwright.sync_api import sync_playwright
 
@@ -35,7 +35,7 @@ def start_run(provider_id, options=None):
         ).fetchone()
         if active:
             raise RuntimeError(f"{p['name']} already has a run in progress (#{active['id']}).")
-        run_date = datetime.now().strftime("%Y-%m-%d")
+        run_date = db.local_now().strftime("%Y-%m-%d")
         folder = _pick_folder(p["key"], run_date)
         cur = conn.execute(
             "INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid) "
@@ -215,7 +215,7 @@ def cleanup_old_runs(conn, days):
     """Delete finished runs (and their folders) older than `days`. Returns how many."""
     if days <= 0:
         return 0
-    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff = (db.local_now() - timedelta(days=days)).strftime("%Y-%m-%d")
     rows = conn.execute(
         "SELECT id FROM runs WHERE run_date < ? AND status NOT IN ('queued','running')", (cutoff,)
     ).fetchall()

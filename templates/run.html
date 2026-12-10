@@ -14,10 +14,9 @@
 <div class="pagehead">
   <div>
     <h1>Run #{{ run.id }} &middot; {{ run.provider_name }}</h1>
-    <div class="pagehead-sub">Started {{ run.started_at.replace('T', ' ').replace('Z', '') }} UTC &middot; <span class="mono">screenshots/{{ run.folder }}</span></div>
+    <div class="pagehead-sub">Started {{ run.started_at|local_time }} IST &middot; <span class="mono">screenshots/{{ run.folder }}</span></div>
   </div>
   <div class="pagehead-actions">
-    <form method="post" action="{{ url_for('open_folder', run_id=run.id) }}" style="display:inline"><button>Open folder</button></form>
     <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
     {% if run.status in ('queued', 'running') %}
     <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" id="cancel-form" style="display:inline"><button class="danger">Cancel run</button></form>
@@ -95,7 +94,6 @@
           <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }} / page</option>
           {% endfor %}
         </select>
-        <button type="submit">Apply</button>
         {% if selected_section or search_query or per_page != 50 %}
         <a class="btn-link" href="{{ url_for('run_detail', run_id=run.id) }}#screenshots">Reset</a>
         {% endif %}
@@ -128,7 +126,7 @@
 <div class="tab-panel" data-panel="log" hidden>
   <section class="card">
     <h2>Execution Log</h2>
-    <pre id="log" class="log">{{ run.log }}</pre>
+    <pre id="log" class="log">{{ run.log|local_log }}</pre>
   </section>
 </div>
 {% endblock %}

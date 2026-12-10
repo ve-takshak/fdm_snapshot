@@ -214,7 +214,7 @@ class SimOnlyFlow:
             ctx.check_cancel()
             if new_cust.count():
                 if shot_prefix:
-                    self._modal_shot(ctx, u, f"{shot_prefix} 1 joining or existing customer")
+                    self._joining_shot(ctx, u, f"{shot_prefix} 1 joining or existing customer")
                 new_cust.first.click(timeout=5000)
                 page.wait_for_timeout(1500)
             elif yes.count():

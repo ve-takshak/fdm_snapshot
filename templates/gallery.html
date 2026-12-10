@@ -32,7 +32,7 @@
         <option value="">All recent runs</option>
         {% for r in available_runs %}
         <option value="{{ r.id }}" {{ 'selected' if selected_run_id == r.id }}>
-          #{{ r.id }} &middot; {{ r.provider_name }} ({{ r.started_at[:16].replace('T', ' ') }})
+          #{{ r.id }} &middot; {{ r.provider_name }} ({{ (r.started_at|local_time)[:16] }})
         </option>
         {% endfor %}
       </select>
@@ -56,7 +56,6 @@
         {% endfor %}
       </select>
     </label>
-    <button class="primary" type="submit">Apply</button>
     {% if selected_provider or selected_run_id or selected_section or search_query or per_page != 50 %}
     <a class="btn-link" href="{{ url_for('gallery') }}">Reset</a>
     {% endif %}

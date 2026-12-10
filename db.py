@@ -1,9 +1,10 @@
 """SQLite storage: providers, URLs, settings, runs and screenshot records."""
 import ctypes
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DOCS_DIR = os.path.join(BASE_DIR, "docs")
@@ -67,7 +68,6 @@ DEFAULT_SETTINGS = {
     "headless": "1",
     "capture_menu": "1",
     "capture_banners": "1",
-    "capture_footer": "1",
     "browser_channel": "",      # "", "chrome" or "msedge"
     "retention_days": "0",      # 0 = keep everything
 }
@@ -94,6 +94,29 @@ PROVIDER_SEEDS = [
 
 def utcnow():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Times are stored in UTC and shown in Asia/Kolkata. India has no daylight saving, so a fixed offset is exact
+# (and Windows Python has no time zone database for zoneinfo).
+LOCAL_TZ = timezone(timedelta(hours=5, minutes=30), "IST")
+
+
+def local_now():
+    return datetime.now(LOCAL_TZ)
+
+
+def local_time(value):
+    """"2026-12-10T12:00:00Z" -> "2026-12-10 17:30:00"."""
+    if not value:
+        return ""
+    utc = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return utc.astimezone(LOCAL_TZ).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def local_log(text):
+    """A run log with its [UTC] time stamps shown in local time."""
+    return re.sub(r"^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\]",
+                  lambda m: f"[{local_time(m.group(1))}]", text or "", flags=re.M)
 
 
 def connect():

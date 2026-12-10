@@ -2,8 +2,6 @@
 import json
 import os
 import re
-import subprocess
-import sys
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    send_from_directory, url_for)
@@ -19,7 +17,6 @@ SECTION_LABELS = {
     "homepage": "Homepage (full page)",
     "banners": "Sliding banners",
     "menu": "Menus and dropdowns",
-    "footer": "Footer",
     "urls": "URL list",
 }
 SECTION_SHORT = {
@@ -33,6 +30,10 @@ STATUS_LABELS = {
     "queued": "Queued", "running": "Running", "done": "Done", "partial": "Partial",
     "failed": "Failed", "cancelled": "Cancelled", "site_unavailable": "Site unavailable",
 }
+
+
+app.add_template_filter(db.local_time, "local_time")
+app.add_template_filter(db.local_log, "local_log")
 
 
 @app.context_processor
@@ -122,7 +123,7 @@ def provider_detail(key):
                 conn.execute("UPDATE providers SET name=?, base_url=? WHERE id=?",
                              (request.form["name"].strip() or provider["name"],
                               request.form["base_url"].strip() or provider["base_url"], pid))
-                for k in ("headless", "capture_menu", "capture_banners", "capture_footer"):
+                for k in ("headless", "capture_menu", "capture_banners"):
                     db.set_setting(conn, pid, k, _checked(k))
                 db.set_setting(conn, pid, "browser_channel", request.form.get("browser_channel", ""))
                 days = request.form.get("retention_days", "0").strip()
@@ -495,7 +496,7 @@ def run_status(run_id):
             (run_id, last)).fetchall()
     return jsonify(status=run["status"], status_label=STATUS_LABELS.get(run["status"], run["status"]),
                    screenshot_count=run["screenshot_count"], error_count=run["error_count"],
-                   log=run["log"], shots=[dict(s) for s in shots],
+                   log=db.local_log(run["log"]), shots=[dict(s) for s in shots],
                    finished=run["status"] not in ("queued", "running"))
 
 
@@ -568,21 +569,6 @@ def runs_cleanup():
             n = runner.cleanup_old_runs(conn, days)
         flash(f"Deleted {n} run(s) older than {days} days.", "ok")
     return redirect(url_for("runs"))
-
-
-@app.route("/runs/<int:run_id>/open-folder", methods=["POST"])
-def open_folder(run_id):
-    with db.get_db() as conn:
-        run = conn.execute("SELECT folder FROM runs WHERE id=?", (run_id,)).fetchone()
-    if not run or not run["folder"]:
-        abort(404)
-    path = os.path.join(db.SCREENSHOT_DIR, *run["folder"].split("/"))
-    if os.path.isdir(path):
-        if sys.platform.startswith("win"):
-            os.startfile(path)  # noqa: S606 - local tool, path built from our own folder
-        else:
-            subprocess.Popen(["xdg-open", path])
-    return redirect(url_for("run_detail", run_id=run_id))
 
 
 @app.route("/shots/<path:rel>")

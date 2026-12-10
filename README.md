@@ -10,7 +10,7 @@ Screenshots are saved as `screenshots/<date>/<provider>/<number>_<section>_<name
 
 | Provider | Status |
 |---|---|
-| Tesco Mobile | URL list, homepage, banners, menus, footer. Product journeys (shop page, product page, basket) come next. |
+| Tesco Mobile | URL list, homepage, banners, menus. Product journeys (shop page, product page, basket) come next. |
 
 No postcodes or addresses are used for Tesco Mobile.
 
@@ -43,14 +43,13 @@ python -m venv .venv
 .venv\Scripts\python cli.py run tesco --sections urls --pages "Sim only products,Clubcard"
 ```
 
-Sections: `homepage`, `banners`, `menu`, `footer`, `urls`. Exit code 0 = done, 1 = partial, 2 = failed.
+Sections: `homepage`, `banners`, `menu`, `urls`. Exit code 0 = done, 1 = partial, 2 = failed.
 
 ## What each section captures (Tesco Mobile)
 
 * **homepage** - full page, with the sliding banner reset to slide 1.
 * **banners** - every slide of each visible sliding banner, one screenshot per slide.
 * **menu** - each top navigation item hovered open (Phones, SIM only, Help, Business, Why Tesco Mobile).
-* **footer** - the footer block.
 * **urls** - every enabled URL from the list, full page, with accordions expanded first (see below). Any sliding banner on a page is also captured slide by slide.
 
 ## Accordions
@@ -109,6 +108,8 @@ Set "Page type" to "Pay as you go SIM" on the Pay as you go essentials URL (`/sh
 Tesco Mobile allows only one Pay as you go item per basket, so there is no multi-plan journey.
 
 Step ids for retrying from the command line: `page`, `offers`, `plan-<slug>`.
+
+The "Are you joining or already with us?" pop-up is the same for every product, so it is captured only once per run.
 
 ## Retrying a failed step
 

@@ -209,7 +209,7 @@ class PaygFlow:
                 page.wait_for_timeout(3000)
             elif new_cust.count():
                 if shot_prefix:
-                    self._modal_shot(ctx, u, f"{shot_prefix} 1 joining or existing customer")
+                    self._joining_shot(ctx, u, f"{shot_prefix} 1 joining or existing customer")
                 new_cust.first.click(timeout=5000)
                 page.wait_for_timeout(2000)
             elif yes.count():

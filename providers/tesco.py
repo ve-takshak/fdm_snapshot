@@ -101,7 +101,9 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
         return Math.ceil(el.getBoundingClientRect().bottom + window.scrollY) + 20;
     }"""
 
+    # The product image column is sticky too once the page has been scrolled, but it must stay in the picture.
     _HIDE_FIXED_JS = """() => { document.querySelectorAll('body *').forEach(e => {
+        if (e.closest('.product-media-wrapper')) return;
         const st = getComputedStyle(e);
         if ((st.position === 'fixed' || st.position === 'sticky') && e.getBoundingClientRect().top > 60) {
             e.setAttribute('data-snap-hidden', e.style.visibility || '-'); e.style.visibility = 'hidden'; } }); }"""
@@ -230,6 +232,7 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
         totals = page.evaluate(self._TOTALS_JS)
         self._open_change_panels(ctx, u)
         page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(800)  # the image column takes a moment to go back to its place
         bottom = page.evaluate(self._AREA_JS)
         width = (page.viewport_size or {"width": 1440})["width"]
         if bottom:
@@ -310,6 +313,13 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
 
     # ---- add to basket journey -------------------------------------------
     MODAL_SELECTOR = "aside.modal-popup._show"
+
+    def _joining_shot(self, ctx, u, label):
+        """"Are you joining or already with us?" looks the same every time: one screenshot per run."""
+        if getattr(ctx, "joining_shot_taken", False):
+            return
+        self._modal_shot(ctx, u, label)
+        ctx.joining_shot_taken = True
 
     def _modal_shot(self, ctx, u, label, section="basket"):
         """Screenshot of the pop-up on the page; the window is made as tall as the pop-up's text if needed."""
@@ -459,7 +469,7 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
         # 1. "Are you joining or already with us?" (does not always appear)
         new_cust = self._wait_visible(modal.get_by_role("button", name="New customer"), 12000)
         if new_cust:
-            self._modal_shot(ctx, u, f"{name} basket 1 joining or existing customer")
+            self._joining_shot(ctx, u, f"{name} basket 1 joining or existing customer")
             new_cust.click()
             page.wait_for_timeout(1500)
 

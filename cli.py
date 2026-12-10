@@ -55,7 +55,7 @@ def main():
     runner.wait_for_run(run_id)
     with db.get_db() as conn:
         run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
-    print(run["log"])
+    print(db.local_log(run["log"]))
     print(f"Status: {run['status']} | Screenshots: {run['screenshot_count']} | "
           f"Errors: {run['error_count']} | Folder: screenshots/{run['folder']}")
     return {"done": 0, "partial": 1}.get(run["status"], 2)

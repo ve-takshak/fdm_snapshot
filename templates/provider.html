@@ -46,7 +46,7 @@
     </div>
     <div class="stat-sub">
       {% if runs %}
-        Run #{{ runs[0].id }} &middot; {{ runs[0].started_at[:16].replace('T', ' ') }} UTC
+        Run #{{ runs[0].id }} &middot; {{ (runs[0].started_at|local_time)[:16] }} IST
       {% else %}
         No runs yet
       {% endif %}
@@ -89,7 +89,7 @@
       <div class="card-head">
         <div>
           <h2>Latest screenshots</h2>
-          <div class="muted">Run #{{ latest_shot_run.id }} &middot; {{ latest_shot_run.started_at[:16].replace('T', ' ') }} UTC &middot; showing {{ latest_shots|length }} of {{ latest_shot_run.screenshot_count + latest_shot_run.error_count }}</div>
+          <div class="muted">Run #{{ latest_shot_run.id }} &middot; {{ (latest_shot_run.started_at|local_time)[:16] }} IST &middot; showing {{ latest_shots|length }} of {{ latest_shot_run.screenshot_count + latest_shot_run.error_count }}</div>
         </div>
         <div class="gallery-controls">
           <button type="button" class="primary sm" id="provider-open-viewer">Open viewer</button>
@@ -127,7 +127,7 @@
           {% for r in runs %}
           <tr>
             <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
-            <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
+            <td>{{ r.started_at|local_time }}</td>
             <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
             <td>{{ r.screenshot_count }}</td>
             <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
@@ -244,7 +244,6 @@
         <label><input type="checkbox" name="headless" {{ 'checked' if s.headless == '1' }}> Hide the browser window</label>
         <label><input type="checkbox" name="capture_banners" {{ 'checked' if s.capture_banners == '1' }}> Capture sliding banners</label>
         <label><input type="checkbox" name="capture_menu" {{ 'checked' if s.capture_menu == '1' }}> Capture menus</label>
-        <label><input type="checkbox" name="capture_footer" {{ 'checked' if s.capture_footer == '1' }}> Capture footer</label>
       </div>
       <div class="grid2">
         <label>Browser

@@ -1,4 +1,4 @@
-"""Generic page capture shared by site providers: homepage, menus, banners, footer, URL list."""
+"""Generic page capture shared by site providers: homepage, menus, banners, URL list."""
 import re
 
 from playwright.sync_api import Error as PWError
@@ -6,7 +6,7 @@ from playwright.sync_api import TimeoutError as PWTimeout
 
 from .base import BaseProvider, RunCancelled, SiteUnavailable
 
-ALL_SECTIONS = ["homepage", "menu", "banners", "footer", "urls"]
+ALL_SECTIONS = ["homepage", "menu", "banners", "urls"]
 
 
 def _norm(url):
@@ -23,7 +23,6 @@ class SiteProvider(BaseProvider):
     carousel_pause_selector = ""
     carousel_prev_selector = ""
     carousel_active_class = ""       # class on the slide currently showing
-    footer_selector = "footer"
     consent_selector = "#onetrust-accept-btn-handler"
     accordion_header_selector = ""   # the clickable headers of accordions (carry aria-expanded)
     accordion_group_selector = ""    # the element that holds one accordion's items
@@ -74,8 +73,6 @@ class SiteProvider(BaseProvider):
             self._guard("banners", "homepage banners", ctx, lambda: self._banners(ctx, "homepage"))
         if "menu" in sections and ctx.setting_on("capture_menu"):
             self._guard("menu", "menus", ctx, lambda: self._menus(ctx))
-        if "footer" in sections and ctx.setting_on("capture_footer"):
-            self._guard("footer", "footer", ctx, lambda: self._footer(ctx))
 
     def _menus(self, ctx):
         page = ctx.page
@@ -172,13 +169,6 @@ class SiteProvider(BaseProvider):
                 if s < slides - 1:
                     nxt.click(timeout=3000)
                     page.wait_for_timeout(900)
-
-    # ---- footer --------------------------------------------------------
-    def _footer(self, ctx):
-        footer = ctx.page.locator(self.footer_selector).first
-        footer.scroll_into_view_if_needed(timeout=5000)
-        ctx.page.wait_for_timeout(500)
-        ctx.shot("footer", "footer", locator=footer)
 
     # ---- URL list ------------------------------------------------------
     def _url_page(self, ctx, u):

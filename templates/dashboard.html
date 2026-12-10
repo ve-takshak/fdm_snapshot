@@ -66,7 +66,7 @@
 
     <div class="pcard-foot">
       <span class="muted">
-        {% if c.last %}Last: {{ c.last.started_at[:16].replace('T', ' ') }} UTC{% else %}No runs yet{% endif %}
+        {% if c.last %}Last: {{ (c.last.started_at|local_time)[:16] }} IST{% else %}No runs yet{% endif %}
       </span>
       <div class="pcard-actions">
         {% if c.last and c.last.screenshot_count %}
@@ -96,7 +96,7 @@
         <tr>
           <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
           <td><a href="{{ url_for('provider_detail', key=r.provider_key) }}">{{ r.provider_name }}</a></td>
-          <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
+          <td>{{ r.started_at|local_time }}</td>
           <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
           <td>{{ r.screenshot_count }}</td>
           <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
