@@ -1,10 +1,11 @@
-"""Tesco Mobile (https://www.tescomobile.com/): page captures plus the product-page data options."""
+"""Tesco Mobile (https://www.tescomobile.com/): page captures, product pages and the SIM only flow."""
 import re
 
 from .common import SiteProvider
+from .tesco_simonly import SimOnlyFlow
 
 
-class TescoProvider(SiteProvider):
+class TescoProvider(SimOnlyFlow, SiteProvider):
     key = "tesco"
 
     menu_item_selector = "nav.main-menu-custom > ul > li"
@@ -21,7 +22,7 @@ class TescoProvider(SiteProvider):
     listing_card_selector = ".product-item .result-thumbnail img"
 
     # ---- product pages ---------------------------------------------------
-    # Fixed choices, applied on every page ticked as "Product page". The key is matched against the
+    # Fixed choices, applied on every URL with the page type "Product page". The key is matched against the
     # option group's heading ("Choose how you'd like to pay", "Colour", "Storage"); a group that is not
     # on a page is skipped. Colour falls back to the darkest swatch, the others keep the page default.
     PRODUCT_FIXED = {"pay": "Pay monthly", "colour": "Black", "storage": "256GB"}
@@ -423,7 +424,11 @@ class TescoProvider(SiteProvider):
                 remove = page.locator("a.remove-modal-btn").locator("visible=true").first
                 if not self._wait_visible(page.locator("a.remove-modal-btn"), 8000):
                     break
-                remove.click()
+                # the family perk pop-up cannot be closed and covers the remove buttons
+                page.evaluate("""() => { if (document.querySelector('aside.percs-modal._show')) {
+                    document.querySelectorAll('aside.percs-modal, .modals-overlay').forEach(e => e.remove());
+                    document.body.classList.remove('_has-modal'); } }""")
+                remove.click(timeout=8000)
                 page.wait_for_timeout(1500)
                 confirm = self._wait_visible(
                     page.locator(self.MODAL_SELECTOR).locator("button, input[type=button], input[type=submit], a.action")
@@ -532,11 +537,11 @@ class TescoProvider(SiteProvider):
                 break
         for txt in ("Show details",):  # the product details are open by default; open them if not
             link = page.get_by_text(txt, exact=True).locator("visible=true")
-            if link.count():
+            for _ in range(link.count()):  # one per item; a clicked link no longer says "Show details"
                 try:
                     link.first.click(timeout=3000)
                     page.wait_for_timeout(500)
                     opened += 1
                 except Exception:
-                    pass
+                    break
         ctx.log(f"{u['name']}: opened {opened} collapsible sections on the basket page")

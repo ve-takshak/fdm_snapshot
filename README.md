@@ -77,7 +77,7 @@ If a page has a "Show filter" control (Tesco listing pages), the tool opens the 
 
 ## Product pages
 
-Tick "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the tool:
+Set "Page type" to "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the tool:
 
 1. applies the fixed choices from `PRODUCT_FIXED` in `providers/tesco.py` (Pay monthly, Black, 256GB). Groups are matched by heading; a group that is not on the page is skipped, and if the colour is not found the darkest swatch is used. If the prices have not loaded, the page is reloaded up to 2 times;
 2. clicks "Show full overview" in the Overview tab, then takes the full-page screenshot;
@@ -86,6 +86,17 @@ Tick "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the 
 5. for every data option that shows a Clubcard Price, clicks each Upfront cost option in turn (£0, £60, £120, £180, Full price), one screenshot each (section `upfront`). If no option has a Clubcard Price, the Unlimited data option is used instead.
 6. adds the chosen option to the basket (the first Clubcard-priced data option, else Unlimited, with £0 upfront and 36 months) and captures each pop-up and the basket page, then empties the basket. If a step fails, the journey is tried again from the product page (up to 3 attempts); screenshots already taken are not repeated.
 The totals are only in the screenshots (the log also lists them per option). Nothing else is saved.
+
+## SIM only pages
+
+Set "Page type" to "SIM only" on the SIM only contracts URL (`/shop/sim-only-deals/sim-only-contracts`). The flow is fixed (`providers/tesco_simonly.py`):
+
+1. sorts by lowest price, takes a full-page screenshot, then one screenshot per FAQ;
+2. for each contract length in the filter (12, 24, ...) takes a full-page screenshot of its plans;
+3. for each plan with a Clubcard Price (if there is none, the cheapest plan) and for the Unlimited plan: adds it to the basket, captures the pop-ups and the basket page with every box opened, then empties the basket;
+4. adds the Unlimited plan 4 times, chooses the money-off family perk for each, captures that pop-up and the basket page, then empties the basket.
+
+Each step is tried up to 3 times. Step ids for retrying from the command line: `page`, `12m` (everything for 12 months), `12m-list`, `12m-unlimited-data`, `12m-family`, e.g. `python cli.py run tesco --sections urls --pages "SIM only contracts" --steps 12m-family`.
 
 ## Retrying a failed step
 

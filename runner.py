@@ -133,7 +133,7 @@ def _execute(run_id, override_options=None, resume=False):
         options = dict(override_options) if override_options is not None else json.loads(run["options"] or "{}")
         options["base_url"] = prov["base_url"]
         urls = [dict(r) for r in conn.execute(
-            "SELECT name, url, accordion_shots, slider_shots, is_product FROM provider_urls WHERE provider_id=? AND enabled=1 ORDER BY sort_order, id",
+            "SELECT name, url, accordion_shots, slider_shots, page_type FROM provider_urls WHERE provider_id=? AND enabled=1 ORDER BY sort_order, id",
             (prov["id"],))]
         headless = options.get("headless")
         if headless is None:

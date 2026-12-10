@@ -1,6 +1,7 @@
 """Flask UI: choose a provider, edit its URLs and settings, start a capture, browse results."""
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -40,6 +41,7 @@ def inject():
         "STATUS_LABELS": STATUS_LABELS,
         "SECTION_LABELS": SECTION_LABELS,
         "SECTION_SHORT": SECTION_SHORT,
+        "PAGE_TYPES": db.PAGE_TYPES,
     }
 
 
@@ -52,6 +54,11 @@ def _provider_or_404(conn, key):
 
 def _checked(name):
     return "1" if request.form.get(name) else "0"
+
+
+def _page_type(name):
+    value = request.form.get(name, "")
+    return value if value in db.PAGE_TYPES else "standard"
 
 
 # ---- dashboard --------------------------------------------------------------
@@ -135,12 +142,12 @@ def provider_detail(key):
                     enabled = 1 if request.form.get(f"enabled_{uid}") else 0
                     acc = 1 if request.form.get(f"accordion_{uid}") else 0
                     sld = 1 if request.form.get(f"slider_{uid}") else 0
-                    prod = 1 if request.form.get(f"product_{uid}") else 0
+                    ptype = _page_type(f"type_{uid}")
                     if name and url:
                         cur = conn.execute(
                             "UPDATE provider_urls SET name=?, url=?, enabled=?, accordion_shots=?, slider_shots=?, "
-                            "is_product=?, sort_order=? WHERE id=? AND provider_id=?",
-                            (name, url, enabled, acc, sld, prod, pos, uid, pid),
+                            "page_type=?, sort_order=? WHERE id=? AND provider_id=?",
+                            (name, url, enabled, acc, sld, ptype, pos, uid, pid),
                         )
                         updated += cur.rowcount
                     else:
@@ -156,7 +163,7 @@ def provider_detail(key):
                     enabled = 1 if request.form.get(f"new_enabled_{raw_idx}") else 0
                     acc = 1 if request.form.get(f"new_accordion_{raw_idx}") else 0
                     sld = 1 if request.form.get(f"new_slider_{raw_idx}") else 0
-                    prod = 1 if request.form.get(f"new_product_{raw_idx}") else 0
+                    ptype = _page_type(f"new_type_{raw_idx}")
                     if not name and not url:
                         continue
                     if not name or not url:
@@ -165,8 +172,8 @@ def provider_detail(key):
                     nxt += 1
                     conn.execute(
                         "INSERT INTO provider_urls (provider_id, name, url, enabled, sort_order, accordion_shots, "
-                        "slider_shots, is_product) VALUES (?,?,?,?,?,?,?,?)",
-                        (pid, name, url, enabled, nxt, acc, sld, prod),
+                        "slider_shots, page_type) VALUES (?,?,?,?,?,?,?,?)",
+                        (pid, name, url, enabled, nxt, acc, sld, ptype),
                     )
                     added += 1
 
@@ -211,7 +218,7 @@ def provider_detail(key):
         latest_shots = []
         if latest_shot_run:
             latest_shots = conn.execute(
-                "SELECT * FROM screenshots WHERE run_id=? ORDER BY seq LIMIT 12",
+                "SELECT * FROM screenshots WHERE run_id=? AND filename != '' ORDER BY seq LIMIT 12",
                 (latest_shot_run["id"],)).fetchall()
     return render_template("provider.html", provider=provider, urls=urls, s=settings, runs=runs, active=active,
                            total_runs=total_runs, total_shots=total_shots,
@@ -259,7 +266,7 @@ def _parse_pagination():
 
 def _query_paginated_shots(conn, base_joins, base_where, base_params, section, q, per_page, page, select_cols, order_sql):
     """Query section breakdown counts and one paginated slice of screenshots."""
-    where = list(base_where)
+    where = list(base_where) + ["s.filename != ''"]  # failures recorded without a picture
     params = list(base_params)
     if q:
         like = f"%{q}%"
@@ -444,15 +451,21 @@ def retry_step(run_id):
     shot_id = request.form.get("shot_id", type=int)
     with db.get_db() as conn:
         shot = conn.execute(
-            "SELECT s.section, s.url, r.provider_id FROM screenshots s JOIN runs r ON r.id=s.run_id "
+            "SELECT s.section, s.url, s.label, r.provider_id FROM screenshots s JOIN runs r ON r.id=s.run_id "
             "WHERE s.id=? AND s.run_id=? AND s.is_error=1", (shot_id, run_id)).fetchone()
         if not shot:
             abort(404)
         prov = conn.execute("SELECT key FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
-        row = conn.execute("SELECT name FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id LIMIT 1",
+        row = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id LIMIT 1",
                            (shot["provider_id"], shot["url"])).fetchone()
     section = shot["section"]
-    if row and section in _STEP_FOR_SECTION:
+    if row and row["page_type"] == "sim_only":
+        # a SIM only error label ends with its step id, e.g. "[12m-family]"; without one the page is redone
+        step = re.search(r"\[([\w-]+)\]$", shot["label"] or "")
+        options = {"sections": ["urls"], "pages": [row["name"]]}
+        if step:
+            options["steps"] = [step.group(1)]
+    elif row and section in _STEP_FOR_SECTION:
         options = {"sections": ["urls"], "pages": [row["name"]], "steps": _STEP_FOR_SECTION[section]}
     elif row and section == "urls":
         options = {"sections": ["urls"], "pages": [row["name"]]}
@@ -477,7 +490,8 @@ def run_status(run_id):
             abort(404)
         last = request.args.get("after", 0, type=int)
         shots = conn.execute(
-            "SELECT seq, filename, label, section, url, is_error FROM screenshots WHERE run_id=? AND seq>? ORDER BY seq",
+            "SELECT seq, filename, label, section, url, is_error FROM screenshots "
+            "WHERE run_id=? AND seq>? AND filename != '' ORDER BY seq",
             (run_id, last)).fetchall()
     return jsonify(status=run["status"], status_label=STATUS_LABELS.get(run["status"], run["status"]),
                    screenshot_count=run["screenshot_count"], error_count=run["error_count"],

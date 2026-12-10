@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS provider_urls (
     sort_order INTEGER NOT NULL DEFAULT 0,
     accordion_shots INTEGER NOT NULL DEFAULT 1,
     slider_shots INTEGER NOT NULL DEFAULT 1,
-    is_product INTEGER NOT NULL DEFAULT 0
+    is_product INTEGER NOT NULL DEFAULT 0,        -- replaced by page_type
+    page_type TEXT NOT NULL DEFAULT 'standard'    -- see PAGE_TYPES
 );
 CREATE TABLE IF NOT EXISTS provider_settings (
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -70,6 +71,9 @@ DEFAULT_SETTINGS = {
     "browser_channel": "",      # "", "chrome" or "msedge"
     "retention_days": "0",      # 0 = keep everything
 }
+
+# How a URL is captured.
+PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only"}
 
 # Providers seeded on first start. URLs come from the .xlsx in docs/ (columns: PAGES, URL).
 PROVIDER_SEEDS = [
@@ -172,6 +176,9 @@ def init_db():
         for col, default in (("accordion_shots", 1), ("slider_shots", 1), ("is_product", 0)):  # added later
             if col not in cols:
                 conn.execute(f"ALTER TABLE provider_urls ADD COLUMN {col} INTEGER NOT NULL DEFAULT {default}")
+        if "page_type" not in cols:
+            conn.execute("ALTER TABLE provider_urls ADD COLUMN page_type TEXT NOT NULL DEFAULT 'standard'")
+            conn.execute("UPDATE provider_urls SET page_type='product' WHERE is_product=1")
         known = {r["key"] for r in conn.execute("SELECT key FROM providers")}
         for seed in PROVIDER_SEEDS:
             if seed["key"] not in known:

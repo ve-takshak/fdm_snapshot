@@ -182,6 +182,10 @@ class SiteProvider(BaseProvider):
 
     # ---- URL list ------------------------------------------------------
     def _url_page(self, ctx, u):
+        if u.get("page_type") == "sim_only":
+            self._sim_only_page(ctx, u)  # has its own flow
+            return
+        is_product = u.get("page_type") == "product"
         steps = u.get("steps")
         want = lambda step: not steps or step in steps  # noqa: E731 - steps: page, offers, prices, basket
         max_attempts = 5
@@ -206,7 +210,7 @@ class SiteProvider(BaseProvider):
                 # that will not open, its product list usually failed to load: load the page again.
                 filter_state = self._open_filters(ctx)
             ready = True
-            if u.get("is_product"):
+            if is_product:
                 self._product_prepare(ctx, u)
                 ready = self._product_ready(ctx)
             if filter_state is not False and ready:
@@ -218,7 +222,7 @@ class SiteProvider(BaseProvider):
                 ctx.log(f"{u['name']}: {why} even after reloading; capturing the page as it is", "WARNING")
         if want("page"):
             ctx.shot(u["name"], "urls", full_page=True, url=u["url"])
-        if u.get("is_product"):
+        if is_product:
             if want("offers"):
                 self._product_offers(ctx, u)
             if want("prices"):
@@ -232,7 +236,7 @@ class SiteProvider(BaseProvider):
                 self._accordion_sections(ctx, u["name"], single)
             elif single:
                 ctx.log(f"{u['name']}: separate accordion shots are switched off for this URL")
-        if u.get("is_product") and want("basket"):
+        if is_product and want("basket"):
             self._product_basket(ctx, u)  # last: it leaves the product page
 
     def _select_tab(self, ctx, url):
@@ -278,7 +282,11 @@ class SiteProvider(BaseProvider):
         except PWTimeout:
             return False
 
-    # ---- product pages (providers override these) ------------------------
+    # ---- special pages (providers override these) ------------------------
+    def _sim_only_page(self, ctx, u):
+        """The whole flow for a URL with the page type "SIM only"."""
+        raise RuntimeError("This provider has no SIM only flow")
+
     def _product_prepare(self, ctx, u):
         """Apply the fixed choices (pay type, colour, storage ...) before the full-page screenshot."""
 

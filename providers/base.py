@@ -132,15 +132,22 @@ class CaptureContext:
         self.log(f"Captured {name} ({section})")
         return name
 
-    def record_error(self, label, section, exc, url=None):
-        """Log a failure, keep a screenshot of what the browser showed, count it."""
+    def record_error(self, label, section, exc, url=None, image=True):
+        """Log a failure, keep a screenshot of what the browser showed, count it.
+
+        With image=False the failure is recorded (so it can be retried) with an empty filename.
+        """
         self.error_count += 1
         self._consecutive_errors += 1
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
         self.log(f"{section} / {label} failed: {msg}", "ERROR")
         try:
-            name = self._next_name(section, label, error=True)
-            self.page.screenshot(path=os.path.join(self.out_dir, name), timeout=10000)
+            name = ""
+            if image:
+                name = self._next_name(section, label, error=True)
+                self.page.screenshot(path=os.path.join(self.out_dir, name), timeout=10000)
+            else:
+                self.seq += 1
             self.record_shot(self.seq, name, label, section, url or self.page.url, True)
         except Exception:
             pass

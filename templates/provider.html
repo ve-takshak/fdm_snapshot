@@ -173,7 +173,7 @@
               <th>URL</th>
               <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
               <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
-              <th class="nowrap" title="Mark this URL as a product page (e.g. /shop/apple/iphone-17). Product-page steps will be added to the run later.">Product page</th>
+              <th class="nowrap" title="How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.">Page type</th>
               <th></th>
             </tr>
           </thead>
@@ -192,7 +192,7 @@
               <td><input name="url_{{ u.id }}" value="{{ u.url }}" class="wide"></td>
               <td class="center"><input type="checkbox" name="accordion_{{ u.id }}" {{ 'checked' if u.accordion_shots }}></td>
               <td class="center"><input type="checkbox" name="slider_{{ u.id }}" {{ 'checked' if u.slider_shots }}></td>
-              <td class="center"><input type="checkbox" name="product_{{ u.id }}" {{ 'checked' if u.is_product }}></td>
+              <td><select name="type_{{ u.id }}" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u.page_type == key }}>{{ text }}</option>{% endfor %}</select></td>
               <td class="nowrap">
                 <button type="submit" class="sm danger" form="del-{{ u.id }}" name="action" value="delete_url" onclick="return confirm('Delete this URL?')">Delete</button>
               </td>
@@ -205,7 +205,7 @@
               <td><input name="new_url_0" placeholder="https://..." class="wide"></td>
               <td class="center"><input type="checkbox" name="new_accordion_0" checked></td>
               <td class="center"><input type="checkbox" name="new_slider_0" checked></td>
-              <td class="center"><input type="checkbox" name="new_product_0"></td>
+              <td><select name="new_type_0" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}">{{ text }}</option>{% endfor %}</select></td>
               <td class="nowrap">
                 <button type="button" class="sm danger remove-new-row" title="Clear or remove row">Remove</button>
               </td>
@@ -373,7 +373,7 @@
         '<td><input name="new_url_' + idx + '" placeholder="https://..." class="wide"></td>' +
         '<td class="center"><input type="checkbox" name="new_accordion_' + idx + '" checked></td>' +
         '<td class="center"><input type="checkbox" name="new_slider_' + idx + '" checked></td>' +
-        '<td class="center"><input type="checkbox" name="new_product_' + idx + '"></td>' +
+        '<td><select name="new_type_' + idx + '" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}">{{ text }}</option>{% endfor %}</select></td>' +
         '<td class="nowrap"><button type="button" class="sm danger remove-new-row" title="Remove row">Remove</button></td>';
       urlsBody.appendChild(tr);
       var nameInput = tr.querySelector('input[name="new_name_' + idx + '"]');
