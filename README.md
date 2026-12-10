@@ -98,6 +98,18 @@ Set "Page type" to "SIM only" on the SIM only contracts URL (`/shop/sim-only-dea
 
 Each step is tried up to 3 times. Step ids for retrying from the command line: `page`, `12m` (everything for 12 months), `12m-list`, `12m-unlimited-data`, `12m-family`, e.g. `python cli.py run tesco --sections urls --pages "SIM only contracts" --steps 12m-family`.
 
+## Pay as you go SIM pages
+
+Set "Page type" to "Pay as you go SIM" on the Pay as you go essentials URL (`/shop/sim-only-deals/pay-as-you-go-essentials`). The flow is fixed (`providers/tesco_payg.py`):
+
+1. sorts by lowest price and takes a full-page screenshot (`page`);
+2. opens each Clubcard offer popover on qualifying plans and screenshots it, then closes it (`offers`);
+3. runs a single-item basket journey for each offer plan plus the cheapest non-offer plan (`plan-<slug>`), capturing pop-ups and the basket page with collapsed sections opened, then empties the basket;
+
+Tesco Mobile allows only one Pay as you go item per basket, so there is no multi-plan journey.
+
+Step ids for retrying from the command line: `page`, `offers`, `plan-<slug>`.
+
 ## Retrying a failed step
 
 If a step fails, the run page shows a "Failed steps" box with a "Retry this step" button for each one. It redoes only that step on that page **inside the same run**: the missing screenshots are added to the run's folder (numbering carries on) and the error entry is removed. The same from the command line, as a separate run: `python cli.py run tesco --pages "Shop Apple iPhone 17" --steps basket` (steps: `page`, `offers`, `prices`, `basket`). Restart the web app after updating so the button works as described.

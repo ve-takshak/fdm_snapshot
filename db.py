@@ -73,7 +73,7 @@ DEFAULT_SETTINGS = {
 }
 
 # How a URL is captured.
-PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only"}
+PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only", "payg": "Pay as you go SIM"}
 
 # Providers seeded on first start. URLs come from the .xlsx in docs/ (columns: PAGES, URL).
 PROVIDER_SEEDS = [

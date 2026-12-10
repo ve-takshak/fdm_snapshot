@@ -37,20 +37,30 @@
 <section class="card">
   <div class="card-head">
     <h2>All runs <span class="muted">({{ runs|length }})</span></h2>
-    <form method="post" action="{{ url_for('runs_cleanup') }}" class="gallery-controls">
-      <label class="inline muted">Delete older than <input type="number" name="days" min="1" class="small" placeholder="30"> days</label>
-      <button class="danger sm" onclick="return confirm('Delete old runs and their screenshots?')">Clean up</button>
-    </form>
+    <div class="gallery-controls">
+      <form id="bulk-delete-runs-form" method="post" action="{{ url_for('runs_delete_selected') }}" class="gallery-controls">
+        <button type="submit" id="delete-selected-runs-btn" class="danger sm" disabled>Delete selected</button>
+      </form>
+      <form method="post" action="{{ url_for('runs_cleanup') }}" class="gallery-controls">
+        <label class="inline muted">Delete older than <input type="number" name="days" min="1" class="small" placeholder="30"> days</label>
+        <button class="danger sm" onclick="return confirm('Delete old runs and their screenshots?')">Clean up</button>
+      </form>
+    </div>
   </div>
   {% if runs %}
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>#</th><th>Provider</th><th>Started (UTC)</th><th>Status</th><th>Screenshots</th><th>Errors</th><th>Folder</th><th></th></tr>
+        <tr><th class="nowrap"><input type="checkbox" id="runs-select-all" title="Select all finished runs" aria-label="Select all finished runs"></th><th>#</th><th>Provider</th><th>Started (UTC)</th><th>Status</th><th>Screenshots</th><th>Errors</th><th>Folder</th><th></th></tr>
       </thead>
       <tbody>
         {% for r in runs %}
         <tr>
+          <td>
+            {% if r.status not in ('queued', 'running') %}
+            <input type="checkbox" class="run-select-chk" form="bulk-delete-runs-form" name="run_id" value="{{ r.id }}" aria-label="Select run #{{ r.id }}">
+            {% endif %}
+          </td>
           <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
           <td><a href="{{ url_for('provider_detail', key=r.provider_key) }}">{{ r.provider_name }}</a></td>
           <td>{{ r.started_at.replace('T', ' ').replace('Z', '') }}</td>
@@ -63,7 +73,7 @@
             <a class="btn-link sm" href="{{ url_for('gallery', provider=r.provider_key, run_id=r.id) }}">Gallery</a>
             {% if r.status not in ('queued', 'running') %}
             <form method="post" action="{{ url_for('run_delete', run_id=r.id) }}" style="display:inline">
-              <button class="danger sm" onclick="return confirm('Delete run #{{ r.id }} and its screenshots?')">Delete</button>
+              <button class="danger sm" onclick="return confirm('Delete run #{{ r.id }} and all its screenshot images?')">Delete</button>
             </form>
             {% endif %}
           </td>
@@ -74,4 +84,45 @@
   </div>
   {% else %}<p class="muted">No runs yet.</p>{% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var selectAll = document.getElementById('runs-select-all');
+  var deleteBtn = document.getElementById('delete-selected-runs-btn');
+  var form = document.getElementById('bulk-delete-runs-form');
+  var checks = Array.prototype.slice.call(document.querySelectorAll('.run-select-chk'));
+
+  function sync() {
+    var selected = checks.filter(function (c) { return c.checked; }).length;
+    if (deleteBtn) {
+      deleteBtn.disabled = selected === 0;
+      deleteBtn.textContent = selected ? 'Delete selected (' + selected + ')' : 'Delete selected';
+    }
+    if (selectAll) {
+      selectAll.disabled = checks.length === 0;
+      selectAll.checked = checks.length > 0 && selected === checks.length;
+      selectAll.indeterminate = selected > 0 && selected < checks.length;
+    }
+  }
+
+  if (selectAll) {
+    selectAll.addEventListener('change', function () {
+      checks.forEach(function (c) { c.checked = selectAll.checked; });
+      sync();
+    });
+  }
+  checks.forEach(function (c) { c.addEventListener('change', sync); });
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      var selected = checks.filter(function (c) { return c.checked; }).length;
+      if (!selected || !confirm('Delete ' + selected + ' selected run(s) and all their screenshot images?')) {
+        ev.preventDefault();
+      }
+    });
+  }
+  sync();
+})();
+</script>
 {% endblock %}

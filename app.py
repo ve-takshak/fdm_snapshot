@@ -459,8 +459,8 @@ def retry_step(run_id):
         row = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id LIMIT 1",
                            (shot["provider_id"], shot["url"])).fetchone()
     section = shot["section"]
-    if row and row["page_type"] == "sim_only":
-        # a SIM only error label ends with its step id, e.g. "[12m-family]"; without one the page is redone
+    if row and row["page_type"] in ("sim_only", "payg"):
+        # SIM only and PAYG error labels end with their step id, e.g. "[12m-family]" or "[offers]"; without one the page is redone
         step = re.search(r"\[([\w-]+)\]$", shot["label"] or "")
         options = {"sections": ["urls"], "pages": [row["name"]]}
         if step:
@@ -508,6 +508,13 @@ def run_cancel(run_id):
     return redirect(url_for("run_detail", run_id=run_id))
 
 
+def _safe_next(fallback):
+    nxt = request.form.get("next", "")
+    if nxt.startswith("/") and not nxt.startswith("//"):
+        return nxt
+    return fallback
+
+
 @app.route("/runs/<int:run_id>/delete", methods=["POST"])
 def run_delete(run_id):
     try:
@@ -516,7 +523,38 @@ def run_delete(run_id):
         flash(f"Run #{run_id} and its screenshots were deleted.", "ok")
     except RuntimeError as exc:
         flash(str(exc), "error")
-    return redirect(url_for("runs"))
+    return redirect(_safe_next(url_for("runs")))
+
+
+@app.route("/runs/delete-selected", methods=["POST"])
+def runs_delete_selected():
+    run_ids = []
+    for raw in request.form.getlist("run_id"):
+        try:
+            run_ids.append(int(raw))
+        except ValueError:
+            continue
+    if not run_ids:
+        flash("Select at least one finished run to delete.", "error")
+        return redirect(_safe_next(url_for("runs")))
+    deleted = 0
+    skipped = 0
+    with db.get_db() as conn:
+        for rid in run_ids:
+            try:
+                if conn.execute("SELECT 1 FROM runs WHERE id=?", (rid,)).fetchone():
+                    runner.delete_run_and_folder(conn, rid)
+                    deleted += 1
+            except RuntimeError:
+                skipped += 1
+    if deleted:
+        msg = f"Deleted {deleted} run(s) and their screenshots."
+        if skipped:
+            msg += f" Skipped {skipped} active run(s)."
+        flash(msg, "ok")
+    elif skipped:
+        flash("Cancel active runs before deleting them.", "error")
+    return redirect(_safe_next(url_for("runs")))
 
 
 @app.route("/runs/cleanup", methods=["POST"])

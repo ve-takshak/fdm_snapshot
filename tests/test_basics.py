@@ -253,6 +253,104 @@ class BasicsTest(unittest.TestCase):
     def test_screenshot_route_blocks_path_escape(self):
         self.assertEqual(self.client.get("/shots/..%2fdb.py").status_code, 404)
 
+    def test_payg_page_type_and_retry_step(self):
+        self.assertIn("payg", db.PAGE_TYPES)
+        with db.get_db() as conn:
+            p = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()
+            uid = conn.execute(
+                "INSERT INTO provider_urls (provider_id, name, url, enabled, sort_order, page_type) "
+                "VALUES (?, 'Temp PAYG', 'https://example.test/payg', 1, 999, 'payg')",
+                (p["id"],),
+            ).lastrowid
+            run_id = conn.execute(
+                "INSERT INTO runs (provider_id, started_at, status, folder, screenshot_count, error_count, run_date) "
+                "VALUES (?, '2026-12-10T10:00:00Z', 'partial', '2026-12-10/tesco', 0, 1, '2026-12-10')",
+                (p["id"],),
+            ).lastrowid
+            shot_id = conn.execute(
+                "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                "VALUES (?, 1, '', 'Temp PAYG [plan-10gb-data]', 'basket', 'https://example.test/payg', 1, '2026-12-10T10:00:01Z')",
+                (run_id,),
+            ).lastrowid
+        import app as app_module
+        calls = []
+        orig_resume = app_module.runner.resume_run
+        app_module.runner.resume_run = lambda rid, opts, drop_shot_id=None: calls.append((rid, opts, drop_shot_id))
+        try:
+            resp = self.client.post(f"/runs/{run_id}/retry", data={"shot_id": shot_id})
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(calls, [(run_id, {"sections": ["urls"], "pages": ["Temp PAYG"], "steps": ["plan-10gb-data"]}, shot_id)])
+        finally:
+            app_module.runner.resume_run = orig_resume
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
+                conn.execute("DELETE FROM provider_urls WHERE id=?", (uid,))
+
+    def test_delete_single_and_selected_runs_removes_screenshots(self):
+        def make_run(status, folder, filename):
+            with db.get_db() as conn:
+                p = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()
+                rid = conn.execute(
+                    "INSERT INTO runs (provider_id, started_at, status, folder, screenshot_count, error_count, run_date) "
+                    "VALUES (?, '2026-12-10T12:00:00Z', ?, ?, 1, 0, '2026-12-10')",
+                    (p["id"], status, folder),
+                ).lastrowid
+                conn.execute(
+                    "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                    "VALUES (?, 1, ?, 'Shot', 'urls', 'https://example.test/', 0, '2026-12-10T12:00:01Z')",
+                    (rid, filename),
+                )
+            folder_path = os.path.join(db.SCREENSHOT_DIR, *folder.split("/"))
+            os.makedirs(folder_path, exist_ok=True)
+            img_path = os.path.join(folder_path, filename)
+            with open(img_path, "wb") as f:
+                f.write(b"fake-png")
+            return rid, folder_path, img_path
+
+        r1, dir1, img1 = make_run("done", "2026-12-10/del-1", "001_urls_a.png")
+        r2, dir2, img2 = make_run("done", "2026-12-10/del-2", "001_urls_b.png")
+        r3, dir3, img3 = make_run("done", "2026-12-10/del-3", "001_urls_c.png")
+        r_active, dir_act, img_act = make_run("running", "2026-12-10/del-active", "001_urls_d.png")
+
+        try:
+            # Delete controls appear on dashboard, provider page, run detail, and history
+            self.assertIn(f"/runs/{r1}/delete", self.client.get("/").get_data(as_text=True))
+            self.assertIn(f"/runs/{r1}/delete", self.client.get("/provider/tesco").get_data(as_text=True))
+            self.assertIn(f"/runs/{r1}/delete", self.client.get(f"/runs/{r1}").get_data(as_text=True))
+            self.assertIn("/runs/delete-selected", self.client.get("/runs").get_data(as_text=True))
+
+            # Single delete removes DB records and folder/images, honors safe local next
+            resp1 = self.client.post(f"/runs/{r1}/delete", data={"next": "/provider/tesco#runs"})
+            self.assertEqual(resp1.status_code, 302)
+            self.assertTrue(resp1.headers["Location"].endswith("/provider/tesco#runs"))
+            self.assertFalse(os.path.exists(img1))
+            self.assertFalse(os.path.exists(dir1))
+
+            # External next URL is ignored
+            resp_ext = self.client.post(f"/runs/{r2}/delete", data={"next": "//evil.example/x"})
+            self.assertEqual(resp_ext.status_code, 302)
+            self.assertTrue(resp_ext.headers["Location"].endswith("/runs"))
+            self.assertFalse(os.path.exists(img2))
+
+            # Bulk delete deletes finished r3 and skips active r_active
+            resp_bulk = self.client.post("/runs/delete-selected", data={"run_id": [str(r3), str(r_active)]})
+            self.assertEqual(resp_bulk.status_code, 302)
+            self.assertFalse(os.path.exists(img3))
+            self.assertFalse(os.path.exists(dir3))
+            self.assertTrue(os.path.exists(img_act))
+
+            with db.get_db() as conn:
+                for rid in (r1, r2, r3):
+                    self.assertIsNone(conn.execute("SELECT 1 FROM runs WHERE id=?", (rid,)).fetchone())
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=?", (rid,)).fetchone()[0], 0)
+                self.assertIsNotNone(conn.execute("SELECT 1 FROM runs WHERE id=?", (r_active,)).fetchone())
+        finally:
+            import shutil
+            shutil.rmtree(dir_act, ignore_errors=True)
+            with db.get_db() as conn:
+                for rid in (r1, r2, r3, r_active):
+                    conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
 
 if __name__ == "__main__":
     unittest.main()

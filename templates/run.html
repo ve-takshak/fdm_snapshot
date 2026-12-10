@@ -21,6 +21,10 @@
     <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
     {% if run.status in ('queued', 'running') %}
     <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" id="cancel-form" style="display:inline"><button class="danger">Cancel run</button></form>
+    {% else %}
+    <form method="post" action="{{ url_for('run_delete', run_id=run.id) }}" style="display:inline">
+      <button class="danger" onclick="return confirm('Delete run #{{ run.id }} and all its screenshot images?')">Delete run</button>
+    </form>
     {% endif %}
   </div>
 </div>

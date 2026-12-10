@@ -185,6 +185,9 @@ class SiteProvider(BaseProvider):
         if u.get("page_type") == "sim_only":
             self._sim_only_page(ctx, u)  # has its own flow
             return
+        if u.get("page_type") == "payg":
+            self._payg_page(ctx, u)  # has its own flow
+            return
         is_product = u.get("page_type") == "product"
         steps = u.get("steps")
         want = lambda step: not steps or step in steps  # noqa: E731 - steps: page, offers, prices, basket
@@ -286,6 +289,10 @@ class SiteProvider(BaseProvider):
     def _sim_only_page(self, ctx, u):
         """The whole flow for a URL with the page type "SIM only"."""
         raise RuntimeError("This provider has no SIM only flow")
+
+    def _payg_page(self, ctx, u):
+        """The whole flow for a URL with the page type "Pay as you go SIM"."""
+        raise RuntimeError("This provider has no Pay as you go flow")
 
     def _product_prepare(self, ctx, u):
         """Apply the fixed choices (pay type, colour, storage ...) before the full-page screenshot."""

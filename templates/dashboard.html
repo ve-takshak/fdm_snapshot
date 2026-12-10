@@ -103,6 +103,12 @@
           <td class="nowrap">
             <a class="btn-link sm" href="{{ url_for('run_detail', run_id=r.id) }}#screenshots">View</a>
             <a class="btn-link sm" href="{{ url_for('gallery', provider=r.provider_key, run_id=r.id) }}">Gallery</a>
+            {% if r.status not in ('queued', 'running') %}
+            <form method="post" action="{{ url_for('run_delete', run_id=r.id) }}" style="display:inline">
+              <input type="hidden" name="next" value="{{ url_for('dashboard') }}">
+              <button class="danger sm" onclick="return confirm('Delete run #{{ r.id }} and all its screenshot images?')">Delete</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

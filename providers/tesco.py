@@ -1,11 +1,12 @@
-"""Tesco Mobile (https://www.tescomobile.com/): page captures, product pages and the SIM only flow."""
+"""Tesco Mobile (https://www.tescomobile.com/): page captures, product pages, SIM only and PAYG flows."""
 import re
 
 from .common import SiteProvider
+from .tesco_payg import PaygFlow
 from .tesco_simonly import SimOnlyFlow
 
 
-class TescoProvider(SimOnlyFlow, SiteProvider):
+class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
     key = "tesco"
 
     menu_item_selector = "nav.main-menu-custom > ul > li"
