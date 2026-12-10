@@ -48,7 +48,9 @@ class SiteProvider(BaseProvider):
             limit = options.get("limit")
             if limit:
                 todo = todo[: int(limit)]
+            steps = options.get("steps")  # e.g. ["basket"]: redo only those steps of a product page
             for u in todo:
+                u = dict(u, steps=steps)
                 self._guard("urls", u["name"], ctx, lambda u=u: self._url_page(ctx, u))
 
     def _guard(self, section, label, ctx, fn):
@@ -180,11 +182,14 @@ class SiteProvider(BaseProvider):
 
     # ---- URL list ------------------------------------------------------
     def _url_page(self, ctx, u):
+        steps = u.get("steps")
+        want = lambda step: not steps or step in steps  # noqa: E731 - steps: page, offers, prices, basket
         max_attempts = 5
         for attempt in range(1, max_attempts + 1):
             status = ctx.goto(u["url"])
             if status >= 400:
                 raise RuntimeError(f"{u['url']} answered HTTP {status}")
+            self._select_tab(ctx, u["url"])
             # A product list that stays empty (grey placeholders) is a failed load, not a slow one:
             # waiting longer does not help, loading the page again does.
             if self._listing_loaded(ctx) is False:
@@ -192,11 +197,14 @@ class SiteProvider(BaseProvider):
                     ctx.log(f"{u['name']}: the product list did not load; reloading the page ({attempt}/{max_attempts - 1})", "WARNING")
                     continue
                 ctx.log(f"{u['name']}: the product list did not load even after {max_attempts - 1} reloads; capturing the page as it is", "WARNING")
-            self._freeze_carousels(ctx)
-            single = self._open_accordions(ctx)
-            # The filter stays open so the full-page screenshot includes it. If the page has a filter
-            # that will not open, its product list usually failed to load: load the page again.
-            filter_state = self._open_filters(ctx)
+            single = False
+            filter_state = None
+            if want("page"):
+                self._freeze_carousels(ctx)
+                single = self._open_accordions(ctx)
+                # The filter stays open so the full-page screenshot includes it. If the page has a filter
+                # that will not open, its product list usually failed to load: load the page again.
+                filter_state = self._open_filters(ctx)
             ready = True
             if u.get("is_product"):
                 self._product_prepare(ctx, u)
@@ -208,18 +216,50 @@ class SiteProvider(BaseProvider):
                 ctx.log(f"{u['name']}: {why} (page not fully loaded); reloading the page", "WARNING")
             else:
                 ctx.log(f"{u['name']}: {why} even after reloading; capturing the page as it is", "WARNING")
-        ctx.shot(u["name"], "urls", full_page=True, url=u["url"])
+        if want("page"):
+            ctx.shot(u["name"], "urls", full_page=True, url=u["url"])
         if u.get("is_product"):
-            self._product_offers(ctx, u)
-            self._product_variants(ctx, u)
-        if ctx.setting_on("capture_banners") and u.get("slider_shots", 1):
-            self._banners(ctx, u["name"])
-        elif not u.get("slider_shots", 1):
-            ctx.log(f"{u['name']}: separate slider/banner shots are switched off for this URL")
-        if u.get("accordion_shots", 1):
-            self._accordion_sections(ctx, u["name"], single)
-        elif single:
-            ctx.log(f"{u['name']}: separate accordion shots are switched off for this URL")
+            if want("offers"):
+                self._product_offers(ctx, u)
+            if want("prices"):
+                self._product_variants(ctx, u)
+        if want("page"):
+            if ctx.setting_on("capture_banners") and u.get("slider_shots", 1):
+                self._banners(ctx, u["name"])
+            elif not u.get("slider_shots", 1):
+                ctx.log(f"{u['name']}: separate slider/banner shots are switched off for this URL")
+            if u.get("accordion_shots", 1):
+                self._accordion_sections(ctx, u["name"], single)
+            elif single:
+                ctx.log(f"{u['name']}: separate accordion shots are switched off for this URL")
+        if u.get("is_product") and want("basket"):
+            self._product_basket(ctx, u)  # last: it leaves the product page
+
+    def _select_tab(self, ctx, url):
+        """A URL ending in #<tab id> means "this tab of the page": click it.
+
+        The site does not do this itself, so without the click every such URL shows the first tab.
+        Other kinds of #anchor are left alone.
+        """
+        anchor = url.partition("#")[2]
+        if not anchor:
+            return
+        page = ctx.page
+        tab = page.locator(f'[role="tab"][id="{anchor}"]')
+        try:
+            tab.wait_for(state="visible", timeout=8000)
+        except PWTimeout:
+            if anchor.endswith("-tab"):  # meant to be a tab: better an error than a shot of the wrong one
+                raise RuntimeError(f"The tab #{anchor} is not on the page; copy its link again and update the URL")
+            return
+        # the page's script may not be attached yet, so a click can do nothing
+        for _ in range(4):
+            tab.click(timeout=4000)
+            page.wait_for_timeout(700)
+            if tab.get_attribute("aria-selected") == "true":
+                ctx.log(f"Opened the '{' '.join(tab.inner_text().split())}' tab")
+                return
+        raise RuntimeError(f"The tab #{anchor} would not open")
 
     def _listing_loaded(self, ctx):
         """None if this is not a product listing, True once product cards show, False if they never do."""
@@ -248,6 +288,9 @@ class SiteProvider(BaseProvider):
 
     def _product_offers(self, ctx, u):
         """Open each offer under the product image and take a screenshot of its side panel."""
+
+    def _product_basket(self, ctx, u):
+        """Add the product to the basket and capture the pop-ups and the basket page."""
 
     def _product_variants(self, ctx, u):
         """Step through the options of a product page, one screenshot each."""

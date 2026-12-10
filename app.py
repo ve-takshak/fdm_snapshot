@@ -407,6 +407,8 @@ def run_detail(run_id):
         max_seq = conn.execute(
             "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)
         ).fetchone()[0]
+        failed_steps = [dict(r) for r in conn.execute(
+            "SELECT id, label, section FROM screenshots WHERE run_id=? AND is_error=1 ORDER BY seq", (run_id,))]
         pg = _query_paginated_shots(
             conn,
             base_joins="FROM screenshots s",
@@ -427,8 +429,44 @@ def run_detail(run_id):
         search_query=q,
         sections=ALL_SECTIONS,
         max_seq=max_seq,
+        failed_steps=failed_steps,
         **pg,
     )
+
+
+# which product-page step a failed screenshot section belongs to
+_STEP_FOR_SECTION = {"basket": ["basket"], "offers": ["offers"], "products": ["prices"], "upfront": ["prices"]}
+
+
+@app.route("/runs/<int:run_id>/retry", methods=["POST"])
+def retry_step(run_id):
+    """Redo only the step that failed (one page, one step) inside the same run."""
+    shot_id = request.form.get("shot_id", type=int)
+    with db.get_db() as conn:
+        shot = conn.execute(
+            "SELECT s.section, s.url, r.provider_id FROM screenshots s JOIN runs r ON r.id=s.run_id "
+            "WHERE s.id=? AND s.run_id=? AND s.is_error=1", (shot_id, run_id)).fetchone()
+        if not shot:
+            abort(404)
+        prov = conn.execute("SELECT key FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
+        row = conn.execute("SELECT name FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id LIMIT 1",
+                           (shot["provider_id"], shot["url"])).fetchone()
+    section = shot["section"]
+    if row and section in _STEP_FOR_SECTION:
+        options = {"sections": ["urls"], "pages": [row["name"]], "steps": _STEP_FOR_SECTION[section]}
+    elif row and section == "urls":
+        options = {"sections": ["urls"], "pages": [row["name"]]}
+    elif section in ALL_SECTIONS and section != "urls":
+        options = {"sections": [section]}
+    else:
+        flash("This step cannot be retried on its own; start the page again from the provider page.", "error")
+        return redirect(url_for("run_detail", run_id=run_id))
+    try:
+        # carries on inside this same run: same folder, the new screenshots are added to it
+        runner.resume_run(run_id, options, drop_shot_id=shot_id)
+    except RuntimeError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("run_detail", run_id=run_id))
 
 
 @app.route("/runs/<int:run_id>/status.json")

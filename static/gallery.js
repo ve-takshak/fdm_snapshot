@@ -14,6 +14,7 @@
     window.Fancybox.bind("[data-fancybox]", {
       theme: "dark",
       Carousel: {
+        infinite: false,
         Zoomable: {
           Panzoom: {
             maxScale: 4,

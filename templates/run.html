@@ -25,6 +25,29 @@
   </div>
 </div>
 
+
+{% if failed_steps and run.status not in ('queued', 'running') %}
+<section class="card" id="retry-steps">
+  <div class="card-head"><h2>Failed steps</h2></div>
+  <p class="muted">Redoes only that step on its page, inside this run: the missing screenshots are added here and the error is removed.</p>
+  <table class="data">
+    <tbody>
+    {% for f in failed_steps %}
+      <tr>
+        <td>{{ f.label }} <span class="muted">({{ f.section }})</span></td>
+        <td class="nowrap" style="text-align:right">
+          <form method="post" action="{{ url_for('retry_step', run_id=run.id) }}" style="display:inline">
+            <input type="hidden" name="shot_id" value="{{ f.id }}">
+            <button class="primary sm">Retry this step</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <div class="stats-grid">
   <div class="stat-card">
     <div class="stat-label">Status</div>

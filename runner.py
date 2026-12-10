@@ -50,6 +50,42 @@ def start_run(provider_id, options=None):
     return run_id
 
 
+def resume_run(run_id, options, drop_shot_id=None):
+    """Redo part of a finished run inside that same run: same folder, numbering carries on, the failed
+    screenshot being retried is removed first. Returns run_id."""
+    options = dict(options or {})
+    with _start_lock, db.get_db() as conn:
+        run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+        if not run:
+            raise RuntimeError("Run not found.")
+        active = conn.execute(
+            "SELECT id FROM runs WHERE provider_id=? AND status IN ('queued','running')", (run["provider_id"],)
+        ).fetchone()
+        if active:
+            raise RuntimeError(f"Run #{active['id']} is still in progress; wait for it to finish first.")
+        if drop_shot_id:
+            shot = conn.execute(
+                "SELECT filename FROM screenshots WHERE id=? AND run_id=? AND is_error=1", (drop_shot_id, run_id)
+            ).fetchone()
+            if shot:
+                path = os.path.join(db.SCREENSHOT_DIR, *run["folder"].split("/"), shot["filename"])
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                conn.execute("DELETE FROM screenshots WHERE id=?", (drop_shot_id,))
+        what = ", ".join(f"{k}={v}" for k, v in options.items() if k in ("pages", "steps", "sections"))
+        conn.execute(
+            "UPDATE runs SET status='queued', finished_at=NULL, pid=?, log = log || ? WHERE id=?",
+            (os.getpid(), f"[{db.utcnow()}] [INFO] --- Retrying inside this run ({what}) ---\n", run_id),
+        )
+    _cancel_flags[run_id] = threading.Event()
+    t = threading.Thread(target=_execute, args=(run_id, options, True), daemon=True, name=f"run-{run_id}")
+    _threads[run_id] = t
+    t.start()
+    return run_id
+
+
 def wait_for_run(run_id, timeout=None):
     t = _threads.get(run_id)
     if t:
@@ -64,7 +100,7 @@ def cancel_run(run_id):
     return False
 
 
-def _execute(run_id):
+def _execute(run_id, override_options=None, resume=False):
     conn = db.connect()
 
     def log(msg, level="INFO"):
@@ -72,10 +108,17 @@ def _execute(run_id):
         conn.execute("UPDATE runs SET log = log || ? WHERE id=?", (line, run_id))
         conn.commit()
 
+    def db_counts():
+        n = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=0", (run_id,)).fetchone()[0]
+        e = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=1", (run_id,)).fetchone()[0]
+        return n, e
+
     def finish(status, ctx=None):
-        shots = ctx.shot_count if ctx else conn.execute(
-            "SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=0", (run_id,)).fetchone()[0]
-        errors = ctx.error_count if ctx else 0
+        if resume:  # the run holds the screenshots of earlier attempts too
+            shots, errors = db_counts()
+        else:
+            shots = ctx.shot_count if ctx else db_counts()[0]
+            errors = ctx.error_count if ctx else 0
         conn.execute(
             "UPDATE runs SET status=?, finished_at=?, screenshot_count=?, error_count=? WHERE id=?",
             (status, db.utcnow(), shots, errors, run_id),
@@ -87,7 +130,7 @@ def _execute(run_id):
         run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
         prov = conn.execute("SELECT * FROM providers WHERE id=?", (run["provider_id"],)).fetchone()
         settings = db.get_settings(conn, prov["id"])
-        options = json.loads(run["options"] or "{}")
+        options = dict(override_options) if override_options is not None else json.loads(run["options"] or "{}")
         options["base_url"] = prov["base_url"]
         urls = [dict(r) for r in conn.execute(
             "SELECT name, url, accordion_shots, slider_shots, is_product FROM provider_urls WHERE provider_id=? AND enabled=1 ORDER BY sort_order, id",
@@ -121,19 +164,23 @@ def _execute(run_id):
                     viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London")
                 page = bctx.new_page()
                 ctx = CaptureContext(page, out_dir, log, record_shot, _cancel_flags[run_id].is_set, settings)
+                if resume:  # carry on the numbering of the screenshots already in this run
+                    ctx.seq = conn.execute(
+                        "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)).fetchone()[0]
                 # Quick availability check so a dead site is reported as such, not as 20 errors.
                 ctx.check_site_available(prov["base_url"])
                 get_provider(prov["key"]).run(ctx, urls, options)
             finally:
                 browser.close()
 
-        if ctx.shot_count == 0:
+        shots, errors = db_counts() if resume else (ctx.shot_count, ctx.error_count)
+        if shots == 0:
             finish("failed", ctx)
-        elif ctx.error_count:
+        elif errors:
             finish("partial", ctx)
         else:
             finish("done", ctx)
-        log(f"Run finished: {ctx.shot_count} screenshots, {ctx.error_count} errors")
+        log(f"Run finished: {shots} screenshots, {errors} errors")
     except RunCancelled:
         log("Run cancelled by user", "WARNING")
         finish("cancelled", ctx)

@@ -81,8 +81,15 @@ Tick "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the 
 
 1. applies the fixed choices from `PRODUCT_FIXED` in `providers/tesco.py` (Pay monthly, Black, 256GB). Groups are matched by heading; a group that is not on the page is skipped, and if the colour is not found the darkest swatch is used. If the prices have not loaded, the page is reloaded up to 2 times;
 2. clicks "Show full overview" in the Overview tab, then takes the full-page screenshot;
-3. clicks every "Choose your data" option in turn and takes one full-width screenshot (page top down to the end of the price summary, no footer) for each (section `products`), closing the "extra £ per month with Clubcard" pop-ups first;
+3. opens each offer in the list under the product image (the side panel on the right) and takes a screenshot of the page with that panel open, one per offer (section `offers`; offers that are not shown on the page are skipped, and a long panel gets a taller window so all its text is in the shot);
+4. clicks every "Choose your data" option in turn (with the "Change" panels for Upfront cost and Contract length opened) and takes one full-width screenshot (page top down to the end of the price summary, no footer) for each (section `products`), closing the "extra £ per month with Clubcard" pop-ups first;
+5. for every data option that shows a Clubcard Price, clicks each Upfront cost option in turn (£0, £60, £120, £180, Full price), one screenshot each (section `upfront`). If no option has a Clubcard Price, the Unlimited data option is used instead.
+6. adds the chosen option to the basket (the first Clubcard-priced data option, else Unlimited, with £0 upfront and 36 months) and captures each pop-up and the basket page, then empties the basket. If a step fails, the journey is tried again from the product page (up to 3 attempts); screenshots already taken are not repeated.
 The totals are only in the screenshots (the log also lists them per option). Nothing else is saved.
+
+## Retrying a failed step
+
+If a step fails, the run page shows a "Failed steps" box with a "Retry this step" button for each one. It redoes only that step on that page **inside the same run**: the missing screenshots are added to the run's folder (numbering carries on) and the error entry is removed. The same from the command line, as a separate run: `python cli.py run tesco --pages "Shop Apple iPhone 17" --steps basket` (steps: `page`, `offers`, `prices`, `basket`). Restart the web app after updating so the button works as described.
 
 ## Adding another provider
 

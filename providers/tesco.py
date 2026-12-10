@@ -29,7 +29,7 @@ class TescoProvider(SiteProvider):
     PRODUCT_OPTION_SELECTOR = "a.swatch-option, a.swatch-option-item"
     DATA_INPUT_SELECTOR = "input.radio.bundle.option"
 
-    def _product_prepare(self, ctx, u):
+    def _product_prepare(self, ctx, u, overview=True):
         page = ctx.page
         groups = page.locator(self.PRODUCT_GROUP_SELECTOR)
         for gi in range(groups.count()):
@@ -65,7 +65,8 @@ class TescoProvider(SiteProvider):
             page.wait_for_timeout(2000)
             ctx.log(f"{u['name']}: {title} -> {names[idx]}")
 
-        self._show_full_overview(ctx, u)
+        if overview:
+            self._show_full_overview(ctx, u)
 
     def _show_full_overview(self, ctx, u):
         """Click 'Show full overview' in the Overview tab so the whole text is in the full-page screenshot."""
@@ -90,15 +91,12 @@ class TescoProvider(SiteProvider):
                     if (l !== null && l < bestL) { bestL = l; best = i; } } });
                 return best < 0 ? null : best; }""")
 
+    # End of the purchase block: the bottom of the product's main column (the details and footer below it
+    # are already in the first full-page screenshot).
     _AREA_JS = """() => {
-        let el = document.querySelector('.swatch-attribute');
-        while (el && el.parentElement) {
-            const t = el.innerText || '';
-            if (t.includes('Choose your data') && t.includes('Contract length')) break;
-            el = el.parentElement;
-        }
-        if (!el || el === document.body) return 0;
-        return Math.ceil(el.getBoundingClientRect().bottom + window.scrollY);
+        const el = document.querySelector('.product-info-main');
+        if (!el) return 0;
+        return Math.ceil(el.getBoundingClientRect().bottom + window.scrollY) + 20;
     }"""
 
     _HIDE_FIXED_JS = """() => { document.querySelectorAll('body *').forEach(e => {
@@ -188,15 +186,62 @@ class TescoProvider(SiteProvider):
             ctx.log("An offer panel did not close", "WARNING")
         page.wait_for_timeout(500)
 
-    def _product_variants(self, ctx, u):
+    def _open_change_panels(self, ctx, u):
+        """Open the 'Change' panels (Upfront cost, Contract length) so their options show in the screenshot."""
         page = ctx.page
-        # one entry per data option (the page carries a hidden second copy of each for small screens)
-        options = page.evaluate(
+        fields = page.locator(".field.option:has(.option-collapsible .collapsible-action)")
+        for i in range(fields.count()):
+            f = fields.nth(i)
+            if "active" in (f.get_attribute("class") or "").split():
+                continue
+            try:
+                f.locator(".collapsible-action").first.scroll_into_view_if_needed()
+                f.locator(".collapsible-action").first.click(timeout=4000)
+                page.wait_for_timeout(700)
+            except Exception as exc:
+                ctx.log(f"{u['name']}: could not open a 'Change' panel: {str(exc).splitlines()[0]}", "WARNING")
+
+    UPFRONT_INPUT_SELECTOR = 'input[name="dynamic_bundle_option[tm_puf]"]'
+
+    def _data_options(self, ctx):
+        """The visible 'Choose your data' options (the page carries a hidden second copy for small screens)."""
+        return ctx.page.evaluate(
             """(sel) => [...document.querySelectorAll(sel)].map(i => {
                 const l = document.querySelector('label[for="' + i.id + '"]');
                 return {id: i.id, visible: !!l && l.getBoundingClientRect().height > 0,
                         text: l ? l.innerText.replace(/\\s+/g, ' ').trim() : ''}; })
                 .filter(o => o.visible)""", self.DATA_INPUT_SELECTOR)
+
+    def _select_data(self, ctx, opt):
+        page = ctx.page
+        label = page.locator(f'label[for="{opt["id"]}"]').first
+        label.scroll_into_view_if_needed()
+        label.click()
+        page.wait_for_timeout(1500)
+        self._monthly_total(ctx, wait_ms=6000)  # let the price update
+
+    def _purchase_shot(self, ctx, u, label, section):
+        """Full-width screenshot from the top of the page to the end of the purchase block, 'Change' panels open."""
+        page = ctx.page
+        # the "extra £ per month with Clubcard" pop-ups cover the option cards
+        page.evaluate("document.querySelectorAll('.tooltip-content').forEach(e => e.style.display = 'none')")
+        totals = page.evaluate(self._TOTALS_JS)
+        self._open_change_panels(ctx, u)
+        page.evaluate("window.scrollTo(0, 0)")
+        bottom = page.evaluate(self._AREA_JS)
+        width = (page.viewport_size or {"width": 1440})["width"]
+        if bottom:
+            # the bars that follow the scroll would sit on top of the content, so hide them
+            page.evaluate(self._HIDE_FIXED_JS)
+            page.wait_for_timeout(300)
+            ctx.shot(label, section, url=u["url"], clip={"x": 0, "y": 0, "width": width, "height": bottom})
+            page.evaluate(self._SHOW_FIXED_JS)
+        else:
+            ctx.shot(label, section, full_page=False, url=u["url"])
+        return totals
+
+    def _product_variants(self, ctx, u):
+        options = self._data_options(ctx)
         if not options:
             ctx.log(f"{u['name']}: no 'Choose your data' options found on this product page", "WARNING")
             return
@@ -205,30 +250,293 @@ class TescoProvider(SiteProvider):
             ctx.check_cancel()
             data = re.split(r"\s+data\b", opt["text"], 1)[0].strip() or opt["text"]
             try:
-                label = page.locator(f'label[for="{opt["id"]}"]').first
-                label.scroll_into_view_if_needed()
-                label.click()
-                page.wait_for_timeout(1500)
-                self._monthly_total(ctx, wait_ms=6000)  # let the price update
-                # the "extra £ per month with Clubcard" pop-ups cover the option cards
-                page.evaluate("document.querySelectorAll('.tooltip-content').forEach(e => e.style.display = 'none')")
-                totals = page.evaluate(self._TOTALS_JS)
-                page.evaluate("window.scrollTo(0, 0)")
-                bottom = page.evaluate(self._AREA_JS)
-                width = (page.viewport_size or {"width": 1440})["width"]
-                if bottom:
-                    # full width from the top of the page to the end of the purchase block (no footer);
-                    # the bars that follow the scroll would sit on top of the content, so hide them
-                    page.evaluate(self._HIDE_FIXED_JS)
-                    page.wait_for_timeout(300)
-                    ctx.shot(f"{u['name']} {data}", "products", url=u["url"],
-                             clip={"x": 0, "y": 0, "width": width, "height": bottom})
-                    page.evaluate(self._SHOW_FIXED_JS)
-                else:
-                    ctx.shot(f"{u['name']} {data}", "products", full_page=False, url=u["url"])
+                self._select_data(ctx, opt)
+                totals = self._purchase_shot(ctx, u, f"{u['name']} {data}", "products")
                 ctx.log(f"{u['name']} / {data}: monthly total £{totals['monthly']}, upfront £{totals['upfront']}, "
                         f"contract {totals['contract']} months")
             except Exception as exc:  # one bad option must not stop the others
                 if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
                     raise
                 ctx.record_error(f"{u['name']} {data}", "products", exc, url=u["url"])
+        self._upfront_for_offers(ctx, u)
+
+    def _upfront_for_offers(self, ctx, u):
+        """Step through the Upfront cost options for every data option with a Clubcard Price (else for Unlimited)."""
+        page = ctx.page
+        options = self._data_options(ctx)
+        offers = [o for o in options if "clubcard price" in o["text"].lower()]
+        if not offers:
+            # no offer price on this page: use the Unlimited data option instead
+            unlimited = [o for o in options if o["text"].lower().startswith("unlimited")]
+            offers = unlimited[:1] or options[-1:]
+            if not offers:
+                ctx.log(f"{u['name']}: no data options; upfront cost options not stepped through", "WARNING")
+                return
+            ctx.log(f"{u['name']}: no data option with a Clubcard Price; using '{offers[0]['text'][:20]}' for the upfront cost options")
+        for opt in offers:
+            data = re.split(r"\s+data\b", opt["text"], 1)[0].strip() or opt["text"]
+            try:
+                self._select_data(ctx, opt)
+                self._open_change_panels(ctx, u)
+                inputs = page.locator(self.UPFRONT_INPUT_SELECTOR)
+                ids = [inputs.nth(i).get_attribute("id") for i in range(inputs.count())]
+                ctx.log(f"{u['name']} / {data}: stepping through {len(ids)} upfront cost options")
+                for uid in ids:
+                    ctx.check_cancel()
+                    lab = page.locator(f'label[for="{uid}"]').first
+                    if not lab.is_visible():
+                        continue
+                    name = " ".join(lab.inner_text().split()).split(" Clubcard")[0] or uid
+                    try:
+                        lab.scroll_into_view_if_needed()
+                        lab.click()
+                        page.wait_for_timeout(1500)
+                        self._monthly_total(ctx, wait_ms=6000)
+                        self._purchase_shot(ctx, u, f"{u['name']} {data} upfront {name}", "upfront")
+                    except Exception as exc:
+                        if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                            raise
+                        ctx.record_error(f"{u['name']} {data} upfront {name}", "upfront", exc, url=u["url"])
+                # back to the first (lowest) upfront option so the next data option starts clean
+                if ids:
+                    page.locator(f'label[for="{ids[0]}"]').first.click()
+                    page.wait_for_timeout(1000)
+            except Exception as exc:
+                if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                    raise
+                ctx.record_error(f"{u['name']} {data} upfront", "upfront", exc, url=u["url"])
+
+    # ---- add to basket journey -------------------------------------------
+    MODAL_SELECTOR = "aside.modal-popup._show"
+
+    def _modal_shot(self, ctx, u, label, section="basket"):
+        """Screenshot of the pop-up on the page; the window is made as tall as the pop-up's text if needed."""
+        if hasattr(self, "_basket_taken") and not self._once(label):
+            ctx.log(f"{label}: already captured on an earlier try; not repeated")
+            return
+        page = ctx.page
+        base = page.viewport_size or {"width": 1440, "height": 900}
+        page.wait_for_timeout(600)
+        try:
+            need = page.evaluate(
+                "s => { const m = document.querySelector(s); if (!m) return 0;"
+                " return Math.max(...[m, ...m.querySelectorAll('*')].map(e => e.scrollHeight)); }", self.MODAL_SELECTOR)
+            if need and need > base["height"]:
+                page.set_viewport_size({"width": base["width"], "height": min(int(need) + 60, 3500)})
+                page.wait_for_timeout(600)
+            ctx.shot(label, section, full_page=False, url=page.url)
+        finally:
+            page.set_viewport_size(base)
+
+    def _wait_visible(self, locator, timeout_ms):
+        """The first VISIBLE match once there is one (the page keeps hidden copies of many buttons), else None."""
+        shown = locator.locator("visible=true").first
+        try:
+            shown.wait_for(state="visible", timeout=timeout_ms)
+            return shown
+        except Exception:
+            return None
+
+    BASKET_ATTEMPTS = 3
+
+    def _product_basket(self, ctx, u):
+        """The add-to-basket journey, tried up to BASKET_ATTEMPTS times; a retry starts again from the product page."""
+        name = u["name"]
+        self._basket_taken = set()  # screenshots already taken, so a retry does not repeat them
+        for attempt in range(1, self.BASKET_ATTEMPTS + 1):
+            last = attempt == self.BASKET_ATTEMPTS
+            try:
+                if attempt > 1:
+                    self._restart_for_basket(ctx, u)
+                self._basket_journey(ctx, u, strict=not last)
+                break
+            except Exception as exc:
+                if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                    raise
+                msg = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
+                if last:
+                    ctx.record_error(f"{name} basket", "basket", exc, url=u["url"])
+                else:
+                    ctx.log(f"{name}: the basket journey failed ({msg}); trying again from the product page "
+                            f"({attempt}/{self.BASKET_ATTEMPTS - 1})", "WARNING")
+        self._clear_basket(ctx, u)
+
+    def _restart_for_basket(self, ctx, u):
+        """Empty basket, product page reloaded with the fixed choices applied (no new screenshots)."""
+        self._clear_basket(ctx, u)
+        for _ in range(4):
+            status = ctx.goto(u["url"])
+            if status >= 400:
+                continue
+            self._product_prepare(ctx, u, overview=False)
+            if self._product_ready(ctx):
+                return
+            ctx.log(f"{u['name']}: the prices did not load; reloading the product page", "WARNING")
+
+    def _once(self, label):
+        """True the first time a screenshot label is used in this journey."""
+        if label in self._basket_taken:
+            return False
+        self._basket_taken.add(label)
+        return True
+
+    def _basket_journey(self, ctx, u, strict):
+        """Choose the Clubcard-priced data (else Unlimited), £0 upfront, 36 months; add to basket and walk the pop-ups."""
+        page = ctx.page
+        name = u["name"]
+        options = self._data_options(ctx)
+        if not options:
+            ctx.log(f"{name}: no data options; basket step skipped", "WARNING")
+            return
+        club = [o for o in options if "clubcard price" in o["text"].lower()]
+        unl = [o for o in options if o["text"].lower().startswith("unlimited")]
+        opt = (club or unl or options[-1:])[0]
+        ctx.log(f"{name}: basket journey with '{opt['text'][:22]}' ({'Clubcard Price' if club else 'no Clubcard Price, Unlimited'}), "
+                f"£0 upfront, 36 months")
+        self._select_data(ctx, opt)
+        self._open_change_panels(ctx, u)
+        for sel in ('label[for="tm_puf_0"]', 'label[for="bundle-option-36-tm_tenure"]'):
+            lab = page.locator(sel).first
+            if lab.count() and lab.is_visible():
+                lab.scroll_into_view_if_needed()
+                lab.click()
+                page.wait_for_timeout(1200)
+        self._monthly_total(ctx, wait_ms=6000)
+        # the choice that is about to go into the basket
+        label0 = f"{name} basket 0 selected before adding"
+        if self._once(label0):
+            self._purchase_shot(ctx, u, label0, "basket")
+        btn = page.locator("#product-addtocart-button")
+        btn.scroll_into_view_if_needed()
+        btn.click()
+        self._basket_popups(ctx, u, strict)
+
+    def _clear_basket(self, ctx, u):
+        """Empty the basket (no screenshots) so the next product starts from an empty one."""
+        page = ctx.page
+        name = u["name"]
+        try:
+            if "/checkout/cart" not in page.url:
+                page.goto("https://www.tescomobile.com/checkout/cart/", wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(4000)
+            for _ in range(5):  # one item per product, but be sure
+                remove = page.locator("a.remove-modal-btn").locator("visible=true").first
+                if not self._wait_visible(page.locator("a.remove-modal-btn"), 8000):
+                    break
+                remove.click()
+                page.wait_for_timeout(1500)
+                confirm = self._wait_visible(
+                    page.locator(self.MODAL_SELECTOR).locator("button, input[type=button], input[type=submit], a.action")
+                    .filter(has_text=re.compile(r"remove|yes|delete|confirm", re.I)), 6000)
+                if confirm:
+                    confirm.click()
+                page.wait_for_timeout(2500)
+            left = page.locator("a.remove-modal-btn").locator("visible=true").count()
+            ctx.log(f"{name}: basket emptied" if not left else f"{name}: {left} item(s) still in the basket", 
+                    "INFO" if not left else "WARNING")
+        except Exception as exc:
+            ctx.log(f"{name}: could not empty the basket through the page: {str(exc).splitlines()[0]}", "WARNING")
+        finally:
+            # whatever happened above, forget the session so the next product gets a new basket
+            try:
+                page.context.clear_cookies()
+                page.goto("about:blank")
+                page.evaluate("() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} }")
+            except Exception:
+                pass
+
+    def _basket_popups(self, ctx, u, strict=False):
+        page = ctx.page
+        name = u["name"]
+        modal = page.locator(self.MODAL_SELECTOR)
+
+        # 1. "Are you joining or already with us?" (does not always appear)
+        new_cust = self._wait_visible(modal.get_by_role("button", name="New customer"), 12000)
+        if new_cust:
+            self._modal_shot(ctx, u, f"{name} basket 1 joining or existing customer")
+            new_cust.click()
+            page.wait_for_timeout(1500)
+
+        # 2. Clubcard membership pop-up
+        yes = self._wait_visible(modal.get_by_role("button", name=re.compile(r"^Yes, pay")), 15000)
+        if yes:
+            self._modal_shot(ctx, u, f"{name} basket 2 clubcard membership")
+            yes.click()
+        else:
+            ctx.log(f"{name}: no Clubcard membership pop-up appeared")
+            # without it the page should go straight to the basket; if it does not, Add to basket did not work
+            if "/checkout/cart" not in page.url:
+                try:
+                    page.wait_for_url("**/checkout/cart/**", timeout=8000)
+                except Exception:
+                    raise RuntimeError("Add to basket did not lead to the Clubcard pop-up or the basket page")
+
+        # 3. the basket page opens with the insurance pop-up (it loads slowly)
+        page.wait_for_url("**/checkout/cart/**", timeout=40000)
+        dont_need = self._wait_visible(modal.locator('input[value="I don\'t need insurance"]'), 45000)
+        if dont_need:
+            page.wait_for_timeout(1000)
+            # only the expanded version is needed: it shows everything the collapsed one does
+            more = self._wait_visible(modal.get_by_text("Show more", exact=True), 2000)
+            if more:
+                more.click()
+                page.wait_for_timeout(1000)
+                self._modal_shot(ctx, u, f"{name} basket 3 insurance show more")
+            else:
+                self._modal_shot(ctx, u, f"{name} basket 3 insurance")
+            dont_need.click()
+            # 4. "Just so you know" pop-up
+            cont = self._wait_visible(modal.get_by_text("Continue", exact=True), 15000)
+            if cont:
+                self._modal_shot(ctx, u, f"{name} basket 4 no insurance warning")
+                cont.click()
+                page.wait_for_timeout(2000)
+            elif strict:
+                raise RuntimeError("no 'Continue' pop-up after declining insurance")
+            else:
+                ctx.log(f"{name}: no 'Continue' pop-up after declining insurance", "WARNING")
+        elif strict:
+            raise RuntimeError("the insurance pop-up did not appear")
+        else:
+            ctx.log(f"{name}: the insurance pop-up did not appear", "WARNING")
+
+        # 5. the basket page: open every collapsible box, then the full page
+        try:
+            page.locator(self.MODAL_SELECTOR).first.wait_for(state="hidden", timeout=5000)
+        except Exception:
+            pass
+        self._open_basket_sections(ctx, u)
+        if self._once(f"{name} basket"):
+            ctx.shot(f"{name} basket", "basket", full_page=True, url=page.url)
+
+    def _open_basket_sections(self, ctx, u):
+        page = ctx.page
+        page.wait_for_timeout(2000)
+        opened = 0
+        for _ in range(3):  # opening one box can reveal another
+            toggles = page.locator('.block.collapse [aria-expanded="false"], .block.collapse:not(.active) > .title')
+            n = toggles.count()
+            clicked = False
+            for i in range(n):
+                t = toggles.nth(i)
+                try:
+                    if t.is_visible():
+                        t.scroll_into_view_if_needed()
+                        t.click(timeout=3000)
+                        page.wait_for_timeout(600)
+                        opened += 1
+                        clicked = True
+                except Exception:
+                    pass
+            if not clicked:
+                break
+        for txt in ("Show details",):  # the product details are open by default; open them if not
+            link = page.get_by_text(txt, exact=True).locator("visible=true")
+            if link.count():
+                try:
+                    link.first.click(timeout=3000)
+                    page.wait_for_timeout(500)
+                    opened += 1
+                except Exception:
+                    pass
+        ctx.log(f"{u['name']}: opened {opened} collapsible sections on the basket page")

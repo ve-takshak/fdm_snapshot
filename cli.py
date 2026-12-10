@@ -15,6 +15,7 @@ def main():
     r.add_argument("provider")
     r.add_argument("--sections", help=f"comma list of: {','.join(ALL_SECTIONS)}")
     r.add_argument("--pages", help='only these URL-list entries, by page name, e.g. "Sim only products,Clubcard"')
+    r.add_argument("--steps", help="only these steps of a product page, comma list of: page,offers,prices,basket")
     r.add_argument("--limit", type=int, help="only the first N URLs of the list")
     r.add_argument("--headed", action="store_true", help="show the browser")
     r.add_argument("--headless", action="store_true", help="hide the browser")
@@ -40,6 +41,8 @@ def main():
             return 2
     if args.pages:
         options["pages"] = [x.strip() for x in args.pages.split(",") if x.strip()]
+    if args.steps:
+        options["steps"] = [x.strip() for x in args.steps.split(",") if x.strip()]
     if args.limit:
         options["limit"] = args.limit
     if args.headed:
