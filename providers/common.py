@@ -180,7 +180,7 @@ class SiteProvider(BaseProvider):
             return
         is_product = u.get("page_type") == "product"
         steps = u.get("steps")
-        want = lambda step: not steps or step in steps  # noqa: E731 - steps: page, offers, prices, basket
+        want = lambda step: not steps or step in steps  # noqa: E731 - steps: page, offers, prices, full, basket
         max_attempts = 5
         for attempt in range(1, max_attempts + 1):
             status = ctx.goto(u["url"])
@@ -218,8 +218,12 @@ class SiteProvider(BaseProvider):
         if is_product:
             if want("offers"):
                 self._product_offers(ctx, u)
-            if want("prices"):
-                self._product_variants(ctx, u)
+            if want("prices") or want("full"):
+                # each check type has its own price screenshots; one never includes the other's
+                if u.get("check_type") == "full":
+                    self._product_full_checks(ctx, u)
+                else:
+                    self._product_variants(ctx, u)
         if want("page"):
             if ctx.setting_on("capture_banners") and u.get("slider_shots", 1):
                 self._banners(ctx, u["name"])
@@ -299,6 +303,9 @@ class SiteProvider(BaseProvider):
 
     def _product_variants(self, ctx, u):
         """Step through the options of a product page, one screenshot each."""
+
+    def _product_full_checks(self, ctx, u):
+        """The price screenshots of a product page whose check type is "Full checks"."""
 
     # ---- accordions ----------------------------------------------------
     _TAG_JS = """([hSel, gSel]) => {

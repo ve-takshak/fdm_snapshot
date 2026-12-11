@@ -53,6 +53,16 @@ body {
 main { width: 100%; margin: 20px 0 36px; padding: 0 24px; }
 
 h1 { font-size: 24px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.015em; color: #0f172a; }
+
+/* run page title: "Run #N" turns into an input group when clicked */
+.run-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.run-title [hidden] { display: none; }
+.run-name-show { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 1px dashed transparent; border-radius: 8px; padding: 0 6px; cursor: text; text-align: left; }
+.run-name-show:hover, .run-name-show:focus-visible { border-color: #94a3b8; background: #fff; }
+.run-name-pen { font-size: 15px; color: #94a3b8; }
+.run-name-group { display: flex; align-items: stretch; margin: 0; }
+.run-name-group label { display: flex; align-items: center; margin: 0; padding: 0 12px; font-size: 16px; white-space: nowrap; background: #e2e8f0; border: 1px solid #cbd5e1; border-right: 0; border-radius: 8px 0 0 8px; }
+.run-name-group input { width: 320px; max-width: 60vw; margin: 0; font-size: 16px; border-radius: 0 8px 8px 0; }
 h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; color: #0f172a; }
 a { color: #0a5ab4; }
 

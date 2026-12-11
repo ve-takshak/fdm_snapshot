@@ -11,6 +11,7 @@ COLUMNS = {
     "type": "page_type", "page type": "page_type",
     "colour": "colour", "color": "colour",
     "storage": "storage", "variant": "storage",
+    "check type": "check_type", "checks": "check_type",
     "accordion": "accordion", "slider": "slider",
     "enabled": "enabled", "on": "enabled",
 }
@@ -18,13 +19,13 @@ YES = {"yes", "y", "1", "true", "on"}
 NO = {"no", "n", "0", "false", "off"}
 
 SAMPLE_ROWS = [
-    ["Page name", "URL", "Type", "Colour", "Storage", "Accordion", "Slider", "Enabled"],
+    ["Page name", "URL", "Type", "Check type", "Colour", "Storage", "Accordion", "Slider", "Enabled"],
     ["Shop Apple Products", "https://www.tescomobile.com/shop/pay-monthly?manufacturer=Apple",
-     "Standard", "", "", "No", "No", "Yes"],
+     "Standard", "", "", "", "No", "No", "Yes"],
     ["iPhone 17 Black 256GB", "https://www.tescomobile.com/shop/apple/iphone-17",
-     "Product page", "Black", "256GB", "No", "No", "Yes"],
+     "Product page", "Full checks", "Black", "256GB", "No", "No", "Yes"],
     ["iPhone 17 White 256GB", "https://www.tescomobile.com/shop/apple/iphone-17",
-     "Product page", "White", "256GB", "No", "No", "Yes"],
+     "Product page", "Basic", "White", "256GB", "No", "No", "Yes"],
 ]
 
 STALE = "The list was changed somewhere else. Reload the page and try again."
@@ -41,7 +42,7 @@ def save_layout(conn, provider_id, data):
     """Store the whole list as shown on screen.
 
     data = {"groups": [{"id", "name", "enabled", "rows": [{"id", "name", "url", "enabled",
-            "accordion", "slider", "page_type", "colour", "storage"}]}],
+            "accordion", "slider", "page_type", "check_type", "colour", "storage"}]}],
             "deleted_rows": [id], "deleted_groups": [id]}
     A new group or row has id None. Order in the lists is the capture order. Raises ValueError.
     """
@@ -78,18 +79,19 @@ def save_layout(conn, provider_id, data):
                 raise ValueError(f'Group "{title}": every row needs both a page name and a URL.')
             position += 1
             page_type = row.get("page_type") if row.get("page_type") in db.PAGE_TYPES else "standard"
+            check_type = row.get("check_type") if row.get("check_type") in db.CHECK_TYPES else "basic"
             values = (name, url, int(bool(row.get("enabled"))), int(bool(row.get("accordion"))),
-                      int(bool(row.get("slider"))), page_type,
+                      int(bool(row.get("slider"))), page_type, check_type,
                       str(row.get("colour") or "").strip(), str(row.get("storage") or "").strip(), gid, position)
             if uid is None:
                 conn.execute(
-                    "INSERT INTO provider_urls (name, url, enabled, accordion_shots, slider_shots, page_type, "
-                    "colour, storage, group_id, sort_order, provider_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO provider_urls (name, url, enabled, accordion_shots, slider_shots, page_type, check_type, "
+                    "colour, storage, group_id, sort_order, provider_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     values + (provider_id,))
             elif uid in url_ids:
                 conn.execute(
                     "UPDATE provider_urls SET name=?, url=?, enabled=?, accordion_shots=?, slider_shots=?, "
-                    "page_type=?, colour=?, storage=?, group_id=?, sort_order=? WHERE id=?", values + (uid,))
+                    "page_type=?, check_type=?, colour=?, storage=?, group_id=?, sort_order=? WHERE id=?", values + (uid,))
             else:
                 raise ValueError(STALE)
 
@@ -142,6 +144,15 @@ def _page_type(value, line):
     raise ValueError(f'Row {line}: unknown type "{value}". Use one of: {", ".join(db.PAGE_TYPES.values())}.')
 
 
+def _check_type(value, line):
+    if not value:
+        return "basic"
+    for key, label in db.CHECK_TYPES.items():
+        if value.lower() in (key, label.lower()):
+            return key
+    raise ValueError(f'Row {line}: unknown check type "{value}". Use one of: {", ".join(db.CHECK_TYPES.values())}.')
+
+
 def _same_page(row):
     """Two rows are duplicates if they capture the same URL in the same colour and storage."""
     return row["url"], row["colour"].lower(), row["storage"].lower().replace(" ", "")
@@ -171,6 +182,7 @@ def parse_file(filename, content):
             page_type = _page_type(item.get("page_type", ""), line)
             extra = 1 if page_type == "standard" else 0  # accordion / slider shots if the file does not say
             row = {"name": name, "url": url, "page_type": page_type,
+                   "check_type": _check_type(item.get("check_type", ""), line),
                    "colour": item.get("colour", ""), "storage": item.get("storage", ""),
                    "enabled": _yes_no(item.get("enabled", ""), 1, "Enabled", line),
                    "accordion": _yes_no(item.get("accordion", ""), extra, "Accordion", line),
@@ -207,7 +219,7 @@ def import_rows(conn, provider_id, group_id, rows, replace):
         added += 1
         conn.execute(
             "INSERT INTO provider_urls (provider_id, group_id, name, url, enabled, accordion_shots, slider_shots, "
-            "page_type, colour, storage, sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "page_type, check_type, colour, storage, sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (provider_id, group_id, row["name"], row["url"], row["enabled"], row["accordion"], row["slider"],
-             row["page_type"], row["colour"], row["storage"], position + added))
+             row["page_type"], row["check_type"], row["colour"], row["storage"], position + added))
     return added, len(rows) - added

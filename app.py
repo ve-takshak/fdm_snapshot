@@ -46,6 +46,7 @@ def inject():
         "SECTION_LABELS": SECTION_LABELS,
         "SECTION_SHORT": SECTION_SHORT,
         "PAGE_TYPES": db.PAGE_TYPES,
+        "CHECK_TYPES": db.CHECK_TYPES,
     }
 
 
@@ -101,7 +102,7 @@ def start():
     if limit.isdigit() and int(limit) > 0:
         options["limit"] = int(limit)
     try:
-        run_id = runner.start_run(provider["id"], options)
+        run_id = runner.start_run(provider["id"], options, name=request.form.get("run_name", ""))
     except RuntimeError as exc:
         flash(str(exc), "error")
         return redirect(url_for("provider_detail", key=key))
@@ -272,7 +273,7 @@ def gallery():
         providers = conn.execute("SELECT id, key, name FROM providers ORDER BY name").fetchall()
 
         run_sql = (
-            "SELECT r.id, r.started_at, r.folder, r.status, r.screenshot_count, r.error_count, "
+            "SELECT r.id, r.name, r.started_at, r.folder, r.status, r.screenshot_count, r.error_count, "
             "p.key AS provider_key, p.name AS provider_name "
             "FROM runs r JOIN providers p ON p.id=r.provider_id "
             "WHERE EXISTS (SELECT 1 FROM screenshots s WHERE s.run_id=r.id)"
@@ -384,7 +385,8 @@ def run_detail(run_id):
 
 
 # which product-page step a failed screenshot section belongs to
-_STEP_FOR_SECTION = {"basket": ["basket"], "offers": ["offers"], "products": ["prices"], "upfront": ["prices"]}
+_STEP_FOR_SECTION = {"basket": ["basket"], "offers": ["offers"], "products": ["prices"], "upfront": ["prices"],
+                     "contract": ["full"]}
 
 
 @app.route("/runs/<int:run_id>/retry", methods=["POST"])
@@ -458,6 +460,16 @@ def _safe_next(fallback):
     if nxt.startswith("/") and not nxt.startswith("//"):
         return nxt
     return fallback
+
+
+@app.route("/runs/<int:run_id>/rename", methods=["POST"])
+def run_rename(run_id):
+    name = db.clean_run_name(request.form.get("run_name", ""))
+    with db.get_db() as conn:
+        if not conn.execute("UPDATE runs SET name=? WHERE id=?", (name, run_id)).rowcount:
+            abort(404)
+    flash("Run name saved." if name else "Run name removed.", "ok")
+    return redirect(url_for("run_detail", run_id=run_id))
 
 
 @app.route("/runs/<int:run_id>/delete", methods=["POST"])

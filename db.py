@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS provider_urls (
     page_type TEXT NOT NULL DEFAULT 'standard',   -- see PAGE_TYPES
     group_id INTEGER,                             -- url_groups.id
     colour TEXT NOT NULL DEFAULT '',              -- product pages; empty = the provider's default
-    storage TEXT NOT NULL DEFAULT ''
+    storage TEXT NOT NULL DEFAULT '',
+    check_type TEXT NOT NULL DEFAULT 'basic'      -- product pages; see CHECK_TYPES
 );
 CREATE TABLE IF NOT EXISTS provider_settings (
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS runs (
     options TEXT,
     run_date TEXT,
     pid INTEGER,
-    log TEXT NOT NULL DEFAULT ''
+    log TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT ''                 -- optional, typed by the user to tell runs apart
 );
 CREATE TABLE IF NOT EXISTS screenshots (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,6 +86,8 @@ DEFAULT_SETTINGS = {
 
 # How a URL is captured.
 PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only", "payg": "Pay as you go SIM"}
+# Which price screenshots a product page gets. The two sets are separate; everything else is the same for both.
+CHECK_TYPES = {"basic": "Basic", "full": "Full checks"}
 
 # Providers seeded on first start. URLs come from the .xlsx in docs/ (columns: PAGES, URL).
 PROVIDER_SEEDS = [
@@ -100,6 +104,13 @@ PROVIDER_SEEDS = [
         "settings": {},
     },
 ]
+
+
+RUN_NAME_MAX = 80
+
+
+def clean_run_name(value):
+    return " ".join(str(value or "").split())[:RUN_NAME_MAX]
 
 
 def utcnow():
@@ -238,6 +249,10 @@ def init_db():
         for col in ("colour", "storage"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE provider_urls ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        if "check_type" not in cols:
+            conn.execute("ALTER TABLE provider_urls ADD COLUMN check_type TEXT NOT NULL DEFAULT 'basic'")
+        if "name" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
+            conn.execute("ALTER TABLE runs ADD COLUMN name TEXT NOT NULL DEFAULT ''")
         known = {r["key"] for r in conn.execute("SELECT key FROM providers")}
         for seed in PROVIDER_SEEDS:
             if seed["key"] not in known:

@@ -26,7 +26,7 @@ def _pick_folder(provider_key, run_date):
     return f"{run_date}/{name}"
 
 
-def start_run(provider_id, options=None):
+def start_run(provider_id, options=None, name=""):
     options = dict(options or {})
     with _start_lock, db.get_db() as conn:
         p = conn.execute("SELECT * FROM providers WHERE id=?", (provider_id,)).fetchone()
@@ -38,9 +38,10 @@ def start_run(provider_id, options=None):
         run_date = db.local_now().strftime("%Y-%m-%d")
         folder = _pick_folder(p["key"], run_date)
         cur = conn.execute(
-            "INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (provider_id, db.utcnow(), "queued", folder, json.dumps(options), run_date, os.getpid()),
+            "INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid, name) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (provider_id, db.utcnow(), "queued", folder, json.dumps(options), run_date, os.getpid(),
+             db.clean_run_name(name)),
         )
         run_id = cur.lastrowid
     _cancel_flags[run_id] = threading.Event()

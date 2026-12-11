@@ -35,6 +35,19 @@ class BasicsTest(unittest.TestCase):
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertFalse({"addresses", "postcodes"} & tables)
 
+    def test_run_can_be_named_and_renamed(self):
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()["id"]
+            run_id = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder) VALUES (?,?,?,?)",
+                                  (pid, db.utcnow(), "done", "x/tesco")).lastrowid
+        try:
+            self.client.post(f"/runs/{run_id}/rename", data={"run_name": "  iPhone 17   check "})
+            for path in (f"/runs/{run_id}", "/runs", "/", "/provider/tesco"):
+                self.assertIn("iPhone 17 check", self.client.get(path).get_data(as_text=True), path)
+        finally:
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
+
     def test_pages_render(self):
         for path in ("/", "/provider/tesco", "/runs", "/gallery"):
             self.assertEqual(self.client.get(path).status_code, 200, path)

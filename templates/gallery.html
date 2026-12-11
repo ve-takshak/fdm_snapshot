@@ -32,7 +32,7 @@
         <option value="">All recent runs</option>
         {% for r in available_runs %}
         <option value="{{ r.id }}" {{ 'selected' if selected_run_id == r.id }}>
-          #{{ r.id }} &middot; {{ r.provider_name }} ({{ (r.started_at|local_time)[:16] }})
+          #{{ r.id }}{% if r.name %} {{ r.name }}{% endif %} &middot; {{ r.provider_name }} ({{ (r.started_at|local_time)[:16] }})
         </option>
         {% endfor %}
       </select>

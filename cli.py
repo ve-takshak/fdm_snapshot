@@ -15,7 +15,8 @@ def main():
     r.add_argument("provider")
     r.add_argument("--sections", help=f"comma list of: {','.join(ALL_SECTIONS)}")
     r.add_argument("--pages", help='only these URL-list entries, by page name, e.g. "Sim only products,Clubcard"')
-    r.add_argument("--steps", help="only these steps. Product page: page,offers,prices,basket. "
+    r.add_argument("--name", default="", help="a label to tell this run apart in the lists")
+    r.add_argument("--steps", help="only these steps. Product page: page,offers,prices,full,basket. "
                                    "SIM only page: page, 12m (all of 12 months), 12m-list, 12m-unlimited-data, 12m-family. "
                                    "Pay as you go SIM page: page, offers, plan-<slug>")
     r.add_argument("--limit", type=int, help="only the first N URLs of the list")
@@ -51,7 +52,7 @@ def main():
         options["headless"] = False
     if args.headless:
         options["headless"] = True
-    run_id = runner.start_run(p["id"], options)
+    run_id = runner.start_run(p["id"], options, name=args.name)
     runner.wait_for_run(run_id)
     with db.get_db() as conn:
         run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()

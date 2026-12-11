@@ -46,7 +46,7 @@
     </div>
     <div class="stat-sub">
       {% if runs %}
-        Run #{{ runs[0].id }} &middot; {{ (runs[0].started_at|local_time)[:16] }} IST
+        Run #{{ runs[0].id }}{% if runs[0].name %} {{ runs[0].name }}{% endif %} &middot; {{ (runs[0].started_at|local_time)[:16] }} IST
       {% else %}
         No runs yet
       {% endif %}
@@ -76,6 +76,9 @@
           {% endfor %}
         </div>
         <div class="row">
+          <label class="inline">Run name <input name="run_name" maxlength="80" placeholder="optional, e.g. iPhone 17 full check"></label>
+        </div>
+        <div class="row">
           <label class="inline">Only first <input type="number" name="limit" min="1" class="small" placeholder="all"> URLs</label>
           <span class="muted">(quick test; blank = all)</span>
         </div>
@@ -89,7 +92,7 @@
       <div class="card-head">
         <div>
           <h2>Latest screenshots</h2>
-          <div class="muted">Run #{{ latest_shot_run.id }} &middot; {{ (latest_shot_run.started_at|local_time)[:16] }} IST &middot; showing {{ latest_shots|length }} of {{ latest_shot_run.screenshot_count + latest_shot_run.error_count }}</div>
+          <div class="muted">Run #{{ latest_shot_run.id }}{% if latest_shot_run.name %} {{ latest_shot_run.name }}{% endif %} &middot; {{ (latest_shot_run.started_at|local_time)[:16] }} IST &middot; showing {{ latest_shots|length }} of {{ latest_shot_run.screenshot_count + latest_shot_run.error_count }}</div>
         </div>
         <div class="gallery-controls">
           <button type="button" class="primary sm" id="provider-open-viewer">Open viewer</button>
@@ -126,7 +129,7 @@
         <tbody>
           {% for r in runs %}
           <tr>
-            <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
+            <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a>{% if r.name %} {{ r.name }}{% endif %}</td>
             <td>{{ r.started_at|local_time }}</td>
             <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
             <td>{{ r.screenshot_count }}</td>
@@ -167,6 +170,7 @@
   <td class="center"><input type="checkbox" class="u-accordion" aria-label="Accordion screenshots" {{ 'checked' if not u or u.accordion_shots }}></td>
   <td class="center"><input type="checkbox" class="u-slider" aria-label="Slider screenshots" {{ 'checked' if not u or u.slider_shots }}></td>
   <td><select class="u-type" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.page_type == key }}>{{ text }}</option>{% endfor %}</select></td>
+  <td><select class="u-check" aria-label="Check type">{% for key, text in CHECK_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.check_type == key }}>{{ text }}</option>{% endfor %}</select></td>
   <td><input class="u-colour" value="{{ u.colour if u }}" aria-label="Colour"></td>
   <td><input class="u-storage" value="{{ u.storage if u }}" aria-label="Storage"></td>
   <td class="nowrap"><button type="button" class="sm danger row-delete">Delete</button></td>
@@ -201,6 +205,7 @@
             <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
             <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
             <th class="nowrap" title="How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.">Page type</th>
+            <th class="nowrap" title="Product pages only. Which price screenshots are taken. Basic: every data plan, and upfront costs for offer plans. Full checks: steps through every contract length instead (Full price upfront left out).">Check type</th>
             <th class="col-variant" title="Product pages only. Blank = Black.">Colour</th>
             <th class="col-variant" title="Product pages only. Blank = 256GB.">Storage</th>
             <th></th>
@@ -366,6 +371,7 @@
         var colour = row.querySelector('.u-colour');
         var storage = row.querySelector('.u-storage');
         colour.disabled = storage.disabled = !product;
+        row.querySelector('.u-check').disabled = !product;
         colour.placeholder = product ? 'Black' : '';
         storage.placeholder = product ? '256GB' : '';
         row.querySelector('.row-up').disabled = filtering() || i === 0;
@@ -551,6 +557,7 @@
               accordion: row.querySelector('.u-accordion').checked,
               slider: row.querySelector('.u-slider').checked,
               page_type: row.querySelector('.u-type').value,
+              check_type: row.querySelector('.u-check').value,
               colour: row.querySelector('.u-colour').value,
               storage: row.querySelector('.u-storage').value
             };

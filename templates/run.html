@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination with context %}
-{% block title %}Run #{{ run.id }}{% endblock %}
+{% block title %}Run #{{ run.id }}{% if run.name %} {{ run.name }}{% endif %}{% endblock %}
 {% block content %}
 {% set base_args = {
   'run_id': run.id,
@@ -13,7 +13,14 @@
 
 <div class="pagehead">
   <div>
-    <h1>Run #{{ run.id }} &middot; {{ run.provider_name }}</h1>
+    <h1 class="run-title">
+      <span>{{ run.provider_name }} &middot;</span>
+      <button type="button" id="run-name-show" class="run-name-show" title="Click to name this run">Run #{{ run.id }}{% if run.name %} {{ run.name }}{% endif %} <span class="run-name-pen" aria-hidden="true">&#9998;</span></button>
+      <form method="post" action="{{ url_for('run_rename', run_id=run.id) }}" id="run-name-form" class="run-name-group" hidden>
+        <label for="run-name-input">Run #{{ run.id }}</label>
+        <input id="run-name-input" name="run_name" value="{{ run.name }}" maxlength="80" placeholder="Add a name, then press Enter" autocomplete="off">
+      </form>
+    </h1>
     <div class="pagehead-sub">Started {{ run.started_at|local_time }} IST &middot; <span class="mono">screenshots/{{ run.folder }}</span></div>
   </div>
   <div class="pagehead-actions">
@@ -135,6 +142,37 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+// Click "Run #N" to type a name after it. Enter or clicking away saves, Escape cancels.
+(function () {
+  var show = document.getElementById('run-name-show');
+  var form = document.getElementById('run-name-form');
+  var input = document.getElementById('run-name-input');
+  var sent = false;
+
+  function close() {
+    input.value = input.defaultValue;
+    form.hidden = true;
+    show.hidden = false;
+  }
+
+  show.addEventListener('click', function () {
+    show.hidden = true;
+    form.hidden = false;
+    input.focus();
+    input.select();
+  });
+  form.addEventListener('submit', function () { sent = true; });
+  input.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') { close(); show.focus(); }
+  });
+  input.addEventListener('blur', function () {
+    if (sent || form.hidden) return;
+    if (input.value.trim() === input.defaultValue) close();
+    else form.requestSubmit();
+  });
+})();
+</script>
 <script>
 (function () {
   var tabsEl = document.getElementById('run-tabs');

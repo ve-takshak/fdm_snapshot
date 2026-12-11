@@ -341,6 +341,117 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
                     raise
                 ctx.record_error(f"{u['name']} {data} upfront", "upfront", exc, url=u["url"])
 
+    # ---- full checks ------------------------------------------------------
+    CONTRACT_INPUT_SELECTOR = 'input[name="dynamic_bundle_option[tm_tenure]"]'
+
+    def _visible_choices(self, ctx, selector):
+        """(input id, label text) of the options of one 'Change' panel that are on screen."""
+        self._open_change_panels(ctx, ctx.current_product)
+        inputs = ctx.page.locator(selector)
+        choices = []
+        for i in range(inputs.count()):
+            uid = inputs.nth(i).get_attribute("id")
+            lab = ctx.page.locator(f'label[for="{uid}"]').first
+            if lab.count() and lab.is_visible():
+                choices.append((uid, " ".join(lab.inner_text().split())))
+        return choices
+
+    def _choose(self, ctx, uid):
+        self._open_change_panels(ctx, ctx.current_product)
+        lab = ctx.page.locator(f'label[for="{uid}"]').first
+        lab.scroll_into_view_if_needed()
+        lab.click()
+        ctx.page.wait_for_timeout(1500)
+        self._monthly_total(ctx, wait_ms=6000)
+
+    def _product_full_checks(self, ctx, u):
+        """Price screenshots for every contract length on the page; "Full price" upfront is never taken.
+
+        The other lengths are all done first, then 24, 36, 48 ... together.
+        24 months: every data option at the first upfront cost (£0), then every upfront cost for the
+        data options with a Clubcard Price (if none has one, for Unlimited).
+        36, 48 ... months: only the second part of 24 months.
+        Other lengths (12, 18, 30, 42 ...): every upfront cost for the first data option.
+        """
+        ctx.current_product = u
+        if not self._data_options(ctx):
+            ctx.log(f"{u['name']}: no 'Choose your data' options; full checks skipped", "WARNING")
+            return
+        try:
+            lengths = []
+            for uid, text in self._visible_choices(ctx, self.CONTRACT_INPUT_SELECTOR):
+                m = re.search(r"-(\d+)-tm_tenure$", uid) or re.search(r"(\d+)\s*month", text, re.I)
+                if m:
+                    lengths.append((int(m.group(1)), uid))
+                else:
+                    ctx.log(f"{u['name']}: contract length '{text}' not understood; skipped", "WARNING")
+            if not lengths:
+                raise RuntimeError("no contract length was found on the page")
+        except Exception as exc:
+            if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                raise
+            ctx.record_error(f"{u['name']} contract lengths", "contract", exc, url=u["url"])
+            return
+        # 12, 18, 30, 42 ... first, then 24, 36, 48 ...
+        lengths.sort(key=lambda x: (x[0] >= 24 and x[0] % 12 == 0, x[0]))
+        ctx.log(f"{u['name']}: full checks for contract lengths {', '.join(str(m) for m, _ in lengths)} months")
+        for months, length_id in lengths:
+            ctx.check_cancel()
+            try:
+                self._choose(ctx, length_id)
+                # read after choosing the length: which options have a Clubcard Price can differ
+                options = self._data_options(ctx)
+                if months >= 24 and months % 12 == 0:
+                    if months == 24:
+                        for opt in options:
+                            self._contract_shots(ctx, u, months, length_id, opt, first_upfront_only=True)
+                    plans = self._offer_or_unlimited(options)
+                else:
+                    plans = options[:1]
+                for opt in plans:
+                    self._contract_shots(ctx, u, months, length_id, opt)
+            except Exception as exc:  # one bad contract length must not stop the others
+                if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                    raise
+                ctx.record_error(f"{u['name']} {months} months", "contract", exc, url=u["url"])
+
+    @staticmethod
+    def _offer_or_unlimited(options):
+        """The data options with a Clubcard Price; without any, Unlimited (else the last option)."""
+        offers = [o for o in options if "clubcard price" in o["text"].lower()]
+        unlimited = [o for o in options if o["text"].lower().startswith("unlimited")]
+        return offers or unlimited[:1] or options[-1:]
+
+    def _contract_shots(self, ctx, u, months, length_id, opt, first_upfront_only=False):
+        """One data option at one contract length: a screenshot per upfront cost, "Full price" left out."""
+        data = re.split(r"\s+data\b", opt["text"], 1)[0].strip() or opt["text"]
+        step = f"{u['name']} {data} {months} months"
+        try:
+            self._select_data(ctx, opt)
+            self._choose(ctx, length_id)
+            upfronts = [(uid, text.split(" Clubcard")[0] or uid) for uid, text
+                        in self._visible_choices(ctx, self.UPFRONT_INPUT_SELECTOR)
+                        if "full price" not in text.lower()]
+            if not upfronts:
+                raise RuntimeError("no upfront cost options were found")
+        except Exception as exc:  # one bad data option must not stop the others
+            if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                raise
+            ctx.record_error(step, "contract", exc, url=u["url"])
+            return
+        for uid, name in upfronts[:1] if first_upfront_only else upfronts:
+            ctx.check_cancel()
+            label = f"{step} upfront {name}"
+            try:
+                self._choose(ctx, uid)
+                totals = self._purchase_shot(ctx, u, label, "contract")
+                ctx.log(f"{label}: monthly total £{totals['monthly']}, "
+                        f"upfront £{totals['upfront']}, contract {totals['contract']} months")
+            except Exception as exc:
+                if exc.__class__.__name__ in ("RunCancelled", "SiteUnavailable"):
+                    raise
+                ctx.record_error(label, "contract", exc, url=u["url"])
+
     # ---- add to basket journey -------------------------------------------
     MODAL_SELECTOR = "aside.modal-popup._show"
 

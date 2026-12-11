@@ -47,6 +47,7 @@ URLs are kept in **groups** (for example one for products). Screenshots are take
 | Page name | yes | |
 | URL | yes | starts with `http://` or `https://` |
 | Type | no | `Standard` (default), `Product page`, `SIM only`, `Pay as you go SIM` |
+| Check type | no | product pages: `Basic` (default) or `Full checks` |
 | Colour | no | product pages, as written on the site, e.g. `Cobalt Violet`. Blank = Black |
 | Storage (or Variant) | no | product pages, e.g. `128GB`. Blank = 256GB |
 | Accordion, Slider, Enabled | no | `Yes` / `No` |
@@ -104,6 +105,17 @@ Set "Page type" to "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On th
 4. clicks every "Choose your data" option in turn (with the "Change" panels for Upfront cost and Contract length opened) and takes one full-width screenshot (page top down to the end of the price summary, no footer) for each (section `products`), closing the "extra £ per month with Clubcard" pop-ups first;
 5. for every data option that shows a Clubcard Price, clicks each Upfront cost option in turn (£0, £60, £120, £180, Full price), one screenshot each (section `upfront`). If no option has a Clubcard Price, the Unlimited data option is used instead.
 6. adds the chosen option to the basket (the first Clubcard-priced data option, else Unlimited, with £0 upfront and 36 months) and captures each pop-up and the basket page, then empties the basket. If a step fails, the journey is tried again from the product page (up to 3 attempts); screenshots already taken are not repeated.
+
+**Check type** (a column in the URL list) decides which price screenshots are taken. `Basic` (the default) takes steps 4 and 5 above. `Full checks` skips steps 4 and 5 and instead goes through every contract length (section `contract`); "Full price" upfront is never taken there. All other steps are the same for both.
+
+The lengths are done in two blocks: first 12, 18, 30, 42, then 24, 36, 48. £0 upfront for the offer plans at 24 months is taken in both parts of that step, on purpose.
+
+| Contract length | Screenshots |
+|---|---|
+| 24 months | every data option at £0 upfront; then every upfront cost for each data option with a Clubcard Price (if none, for Unlimited) |
+| 36, 48 ... months | every upfront cost for each data option with a Clubcard Price (if none, for Unlimited) |
+| 12, 18, 30, 42 ... months | every upfront cost for the first data option |
+
 The totals are only in the screenshots (the log also lists them per option). Nothing else is saved.
 
 ## SIM only pages
