@@ -23,36 +23,48 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
     listing_card_selector = ".product-item .result-thumbnail img"
 
     # ---- product pages ---------------------------------------------------
-    # Fixed choices, applied on every URL with the page type "Product page". The key is matched against the
+    # Choices applied on every URL with the page type "Product page". The key is matched against the
     # option group's heading ("Choose how you'd like to pay", "Colour", "Storage"); a group that is not
-    # on a page is skipped. Colour falls back to the darkest swatch, the others keep the page default.
-    PRODUCT_FIXED = {"pay": "Pay monthly", "colour": "Black", "storage": "256GB"}
+    # on a page is skipped. A URL's own Colour / Storage replaces the default here, and it is an error if
+    # the page does not offer it. For the defaults, colour falls back to the darkest swatch, the others
+    # keep the page default.
+    PRODUCT_DEFAULTS = {"pay": "Pay monthly", "colour": "Black", "storage": "256GB"}
     PRODUCT_GROUP_SELECTOR = ".swatch-attribute"
     PRODUCT_OPTION_SELECTOR = "a.swatch-option, a.swatch-option-item"
     DATA_INPUT_SELECTOR = "input.radio.bundle.option"
 
     def _product_prepare(self, ctx, u, overview=True):
         page = ctx.page
+        asked = {k: (u.get(k) or "").strip() for k in ("colour", "storage")}
+        asked = {k: v for k, v in asked.items() if v}
+        if asked.get("storage", "").isdigit():
+            asked["storage"] += "GB"
+        wanted = {**self.PRODUCT_DEFAULTS, **asked}
+        found = set()
         groups = page.locator(self.PRODUCT_GROUP_SELECTOR)
         for gi in range(groups.count()):
             g = groups.nth(gi)
             head = g.locator(".swatch-attribute-label").first
             title = (head.inner_text() if head.count() else "").strip()
-            key = next((k for k in self.PRODUCT_FIXED if k in title.lower()
+            key = next((k for k in wanted if k in title.lower()
                         or (k == "colour" and "color" in title.lower())), None)
             if key is None:
                 ctx.log(f"{u['name']}: option group '{title}' has no fixed choice; keeping the page default")
                 continue
+            found.add(key)
             opts = g.locator(self.PRODUCT_OPTION_SELECTOR)
             names = [(opts.nth(i).inner_text() or "").strip() for i in range(opts.count())]
-            want = self.PRODUCT_FIXED[key].lower().replace(" ", "")
+            want = wanted[key].lower().replace(" ", "")
             idx = next((i for i, n in enumerate(names) if n.lower().replace(" ", "") == want), None)
+            if idx is None and key in asked:
+                self._variant_missing(ctx, u, key, f"{title} '{asked[key]}' is not offered (choices: {', '.join(names)})")
+                continue
             if idx is None and key == "colour" and opts.count():
                 idx = self._darkest(g)
                 if idx is not None:
-                    ctx.log(f"{u['name']}: '{self.PRODUCT_FIXED[key]}' not found in {title}; using darkest swatch '{names[idx]}'", "WARNING")
+                    ctx.log(f"{u['name']}: '{wanted[key]}' not found in {title}; using darkest swatch '{names[idx]}'", "WARNING")
             if idx is None:
-                ctx.log(f"{u['name']}: '{self.PRODUCT_FIXED[key]}' not found in {title} {names}; keeping the page default", "WARNING")
+                ctx.log(f"{u['name']}: '{wanted[key]}' not found in {title} {names}; keeping the page default", "WARNING")
                 continue
             opt = opts.nth(idx)
             cls = opt.get_attribute("class") or ""
@@ -60,15 +72,33 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
                 ctx.log(f"{u['name']}: {title} already '{names[idx]}'")
                 continue
             if "disabled" in cls.split():
-                ctx.log(f"{u['name']}: '{names[idx]}' in {title} is not available; keeping the page default", "WARNING")
+                if key in asked:
+                    self._variant_missing(ctx, u, key, f"{title} '{names[idx]}' is not available")
+                else:
+                    ctx.log(f"{u['name']}: '{names[idx]}' in {title} is not available; keeping the page default", "WARNING")
                 continue
             opt.scroll_into_view_if_needed()
             opt.click()
             page.wait_for_timeout(2000)
             ctx.log(f"{u['name']}: {title} -> {names[idx]}")
 
+        # no groups at all means the page did not load properly; that is handled by reloading it
+        for key in asked.keys() - found if found else ():
+            self._variant_missing(ctx, u, key, f"the page has no {key} choice, so '{asked[key]}' could not be selected")
+
         if overview:
             self._show_full_overview(ctx, u)
+
+    def _variant_missing(self, ctx, u, key, message):
+        """The colour / storage asked for cannot be selected: show it as an error of the run, once.
+
+        The capture carries on with what the page shows.
+        """
+        reported = ctx.__dict__.setdefault("variants_missing", set())
+        if (u["name"], u["url"], key) in reported:
+            return
+        reported.add((u["name"], u["url"], key))
+        ctx.record_error(f"{u['name']} {key}", "products", RuntimeError(message), url=u["url"])
 
     def _show_full_overview(self, ctx, u):
         """Click 'Show full overview' in the Overview tab so the whole text is in the full-page screenshot."""

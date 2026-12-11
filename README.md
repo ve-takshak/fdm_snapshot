@@ -30,8 +30,28 @@ python -m venv .venv
 ## Using it
 
 * **Dashboard** - one card per provider (last run, URL count). Click a card to open the provider page.
-* **Provider page** - start a capture (tick what to capture; "only the first N URLs" for a quick test), see its runs, change screenshot settings, and add, edit, switch off or delete URLs.
+* **Provider page** - start a capture (tick what to capture; "only the first N URLs" for a quick test), see its runs, change screenshot settings, and edit the URL list (see below).
 * **History** - every run, its screenshots and log; delete a run (removes its folder) or clean up old runs.
+
+## URL list
+
+URLs are kept in **groups** (for example one for products). Screenshots are taken in the order shown: group by group, top to bottom.
+
+* Drag the handle to reorder rows, move a row to another group, or reorder groups. Groups can be collapsed.
+* Each group has its own "+ Add row". Unticking a group skips all its pages. A group can be deleted once it is empty.
+* Nothing is stored until you press **Save changes** (import is the exception: it applies at once).
+* **Import** (per group) reads a `.csv` or `.xlsx` file and either adds to the group or replaces its rows. "Sample CSV" downloads an example.
+
+| Column | Needed | Values |
+|---|---|---|
+| Page name | yes | |
+| URL | yes | starts with `http://` or `https://` |
+| Type | no | `Standard` (default), `Product page`, `SIM only`, `Pay as you go SIM` |
+| Colour | no | product pages, as written on the site, e.g. `Cobalt Violet`. Blank = Black |
+| Storage (or Variant) | no | product pages, e.g. `128GB`. Blank = 256GB |
+| Accordion, Slider, Enabled | no | `Yes` / `No` |
+
+The same URL can be listed several times with a different colour or storage; give each row its own page name. If any row of a file is wrong, nothing is imported.
 
 ## Command line
 
@@ -78,7 +98,7 @@ If a page has a "Show filter" control (Tesco listing pages), the tool opens the 
 
 Set "Page type" to "Product page" on a URL (e.g. `/shop/apple/iphone-17`). On those pages the tool:
 
-1. applies the fixed choices from `PRODUCT_FIXED` in `providers/tesco.py` (Pay monthly, Black, 256GB). Groups are matched by heading; a group that is not on the page is skipped, and if the colour is not found the darkest swatch is used. If the prices have not loaded, the page is reloaded up to 2 times;
+1. selects Pay monthly and the row's Colour and Storage. If the row leaves them blank, the defaults from `PRODUCT_DEFAULTS` in `providers/tesco.py` are used (Black, else the darkest swatch; 256GB). If a colour or storage you entered is not offered, the run shows an error listing the choices, and the page is captured with what it shows. If the prices have not loaded, the page is reloaded up to 2 times;
 2. clicks "Show full overview" in the Overview tab, then takes the full-page screenshot;
 3. opens each offer in the list under the product image (the side panel on the right) and takes a screenshot of the page with that panel open, one per offer (section `offers`; offers that are not shown on the page are skipped, and a long panel gets a taller window so all its text is in the shot);
 4. clicks every "Choose your data" option in turn (with the "Change" panels for Upfront cost and Contract length opened) and takes one full-width screenshot (page top down to the end of the price summary, no footer) for each (section `products`), closing the "extra £ per month with Clubcard" pop-ups first;

@@ -2,12 +2,15 @@
 import json
 import os
 import re
+import tempfile
+import zipfile
 
-from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
-                   send_from_directory, url_for)
+from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+                   send_file, send_from_directory, url_for)
 
 import db
 import runner
+import url_list
 from providers.common import ALL_SECTIONS
 
 app = Flask(__name__)
@@ -57,19 +60,13 @@ def _checked(name):
     return "1" if request.form.get(name) else "0"
 
 
-def _page_type(name):
-    value = request.form.get(name, "")
-    return value if value in db.PAGE_TYPES else "standard"
-
-
 # ---- dashboard --------------------------------------------------------------
 @app.route("/")
 def dashboard():
     cards = []
     with db.get_db() as conn:
         for p in conn.execute("SELECT * FROM providers ORDER BY name").fetchall():
-            n_urls = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=? AND enabled=1",
-                                  (p["id"],)).fetchone()[0]
+            n_urls = len(db.get_urls(conn, p["id"], enabled_only=True))
             total_urls = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=?",
                                       (p["id"],)).fetchone()[0]
             last = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 1",
@@ -129,81 +126,11 @@ def provider_detail(key):
                 days = request.form.get("retention_days", "0").strip()
                 db.set_setting(conn, pid, "retention_days", days if days.isdigit() else "0")
                 flash("Settings saved.", "ok")
-            elif action == "save_urls":
-                url_ids = request.form.getlist("url_id")
-                updated = 0
-                skipped_incomplete = False
-                for pos, raw_id in enumerate(url_ids, 1):
-                    try:
-                        uid = int(raw_id)
-                    except ValueError:
-                        continue
-                    name = request.form.get(f"name_{uid}", "").strip()
-                    url = request.form.get(f"url_{uid}", "").strip()
-                    enabled = 1 if request.form.get(f"enabled_{uid}") else 0
-                    acc = 1 if request.form.get(f"accordion_{uid}") else 0
-                    sld = 1 if request.form.get(f"slider_{uid}") else 0
-                    ptype = _page_type(f"type_{uid}")
-                    if name and url:
-                        cur = conn.execute(
-                            "UPDATE provider_urls SET name=?, url=?, enabled=?, accordion_shots=?, slider_shots=?, "
-                            "page_type=?, sort_order=? WHERE id=? AND provider_id=?",
-                            (name, url, enabled, acc, sld, ptype, pos, uid, pid),
-                        )
-                        updated += cur.rowcount
-                    else:
-                        skipped_incomplete = True
-
-                nxt = conn.execute(
-                    "SELECT COALESCE(MAX(sort_order),0) FROM provider_urls WHERE provider_id=?", (pid,)
-                ).fetchone()[0]
-                added = 0
-                for raw_idx in request.form.getlist("new_idx"):
-                    name = request.form.get(f"new_name_{raw_idx}", "").strip()
-                    url = request.form.get(f"new_url_{raw_idx}", "").strip()
-                    enabled = 1 if request.form.get(f"new_enabled_{raw_idx}") else 0
-                    acc = 1 if request.form.get(f"new_accordion_{raw_idx}") else 0
-                    sld = 1 if request.form.get(f"new_slider_{raw_idx}") else 0
-                    ptype = _page_type(f"new_type_{raw_idx}")
-                    if not name and not url:
-                        continue
-                    if not name or not url:
-                        skipped_incomplete = True
-                        continue
-                    nxt += 1
-                    conn.execute(
-                        "INSERT INTO provider_urls (provider_id, name, url, enabled, sort_order, accordion_shots, "
-                        "slider_shots, page_type) VALUES (?,?,?,?,?,?,?,?)",
-                        (pid, name, url, enabled, nxt, acc, sld, ptype),
-                    )
-                    added += 1
-
-                if skipped_incomplete:
-                    flash("Rows missing a page name or URL were skipped.", "error")
-                else:
-                    msg = f"Saved {updated} URL(s)" + (f" and added {added} new URL(s)." if added else ".")
-                    flash(msg, "ok")
-            elif action == "add_url":
-                name, url = request.form["name"].strip(), request.form["url"].strip()
-                if name and url:
-                    nxt = conn.execute("SELECT COALESCE(MAX(sort_order),0)+1 FROM provider_urls WHERE provider_id=?",
-                                       (pid,)).fetchone()[0]
-                    conn.execute("INSERT INTO provider_urls (provider_id, name, url, sort_order) VALUES (?,?,?,?)",
-                                 (pid, name, url, nxt))
-                    flash("URL added.", "ok")
-                else:
-                    flash("Both a page name and a URL are needed.", "error")
-            elif action == "save_url":
-                conn.execute("UPDATE provider_urls SET name=?, url=?, enabled=? WHERE id=? AND provider_id=?",
-                             (request.form["name"].strip(), request.form["url"].strip(),
-                              _checked("enabled"), request.form["url_id"], pid))
-                flash("URL saved.", "ok")
-            elif action == "delete_url":
-                conn.execute("DELETE FROM provider_urls WHERE id=? AND provider_id=?", (request.form["url_id"], pid))
-                flash("URL deleted.", "ok")
-            return redirect(url_for("provider_detail", key=key) + ("#urls" if "url" in (action or "") else "#settings"))
-        urls = conn.execute(
-            "SELECT * FROM provider_urls WHERE provider_id=? ORDER BY sort_order, id", (pid,)).fetchall()
+            return redirect(url_for("provider_detail", key=key) + "#settings")
+        db.default_group_id(conn, pid)  # there is always a group to add rows to
+        urls = db.get_urls(conn, pid)
+        groups = [dict(g, urls=[u for u in urls if u["group_id"] == g["id"]]) for g in conn.execute(
+            "SELECT * FROM url_groups WHERE provider_id=? ORDER BY sort_order, id", (pid,))]
         settings = db.get_settings(conn, pid)
         runs = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 20", (pid,)).fetchall()
         total_runs = conn.execute("SELECT COUNT(*) FROM runs WHERE provider_id=?", (pid,)).fetchone()[0]
@@ -221,40 +148,54 @@ def provider_detail(key):
             latest_shots = conn.execute(
                 "SELECT * FROM screenshots WHERE run_id=? AND filename != '' ORDER BY seq LIMIT 12",
                 (latest_shot_run["id"],)).fetchall()
-    return render_template("provider.html", provider=provider, urls=urls, s=settings, runs=runs, active=active,
+    return render_template("provider.html", provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
                            sections=ALL_SECTIONS, section_labels=SECTION_LABELS)
 
 
-@app.route("/provider/<key>/urls/reorder", methods=["POST"])
-def reorder_urls(key):
-    data = request.get_json(silent=True) or {}
-    raw_order = data.get("order")
-    if not isinstance(raw_order, list):
-        return jsonify(ok=False, error="Expected 'order' list."), 400
+@app.route("/provider/<key>/urls/save", methods=["POST"])
+def save_urls(key):
+    """The Save button of the URL list: groups, rows, their order and deletions, all at once."""
+    try:
+        with db.get_db() as conn:  # not committed if anything is rejected
+            url_list.save_layout(conn, _provider_or_404(conn, key)["id"], request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    flash("URL list saved.", "ok")
+    return jsonify(ok=True)
+
+
+@app.route("/provider/<key>/groups/<int:group_id>/import", methods=["POST"])
+def import_urls(key, group_id):
+    upload = request.files.get("file")
+    try:
+        with db.get_db() as conn:
+            pid = _provider_or_404(conn, key)["id"]
+            group = conn.execute("SELECT name FROM url_groups WHERE id=? AND provider_id=?",
+                                 (group_id, pid)).fetchone()
+            if not group:
+                abort(404)
+            if not upload or not upload.filename:
+                raise ValueError("Choose a CSV or Excel file first.")
+            rows, repeated = url_list.parse_file(upload.filename, upload.read())
+            replace = request.form.get("mode") == "replace"
+            added, existing = url_list.import_rows(conn, pid, group_id, rows, replace)
+        msg = f'{"Replaced" if replace else "Added to"} "{group["name"]}": {added} URL(s) imported.'
+        if repeated + existing:
+            msg += f" {repeated + existing} duplicate row(s) skipped."
+        flash(msg, "ok")
+    except ValueError as exc:
+        flash(f"Nothing was imported. {exc}", "error")
+    return redirect(url_for("provider_detail", key=key) + "#urls")
+
+
+@app.route("/provider/<key>/urls/sample.csv")
+def sample_csv(key):
     with db.get_db() as conn:
-        provider = _provider_or_404(conn, key)
-        pid = provider["id"]
-        existing_ids = [r[0] for r in conn.execute(
-            "SELECT id FROM provider_urls WHERE provider_id=? ORDER BY sort_order, id", (pid,)
-        ).fetchall()]
-        existing_set = set(existing_ids)
-        ordered, seen = [], set()
-        for item in raw_order:
-            try:
-                uid = int(item)
-            except (TypeError, ValueError):
-                continue
-            if uid in existing_set and uid not in seen:
-                ordered.append(uid)
-                seen.add(uid)
-        for uid in existing_ids:
-            if uid not in seen:
-                ordered.append(uid)
-        for pos, uid in enumerate(ordered, 1):
-            conn.execute("UPDATE provider_urls SET sort_order=? WHERE id=? AND provider_id=?", (pos, uid, pid))
-    return jsonify(ok=True, order=ordered)
+        _provider_or_404(conn, key)
+    return Response(url_list.sample_csv(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={key}-urls-sample.csv"})
 
 
 def _parse_pagination():
@@ -457,8 +398,11 @@ def retry_step(run_id):
         if not shot:
             abort(404)
         prov = conn.execute("SELECT key FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
-        row = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id LIMIT 1",
-                           (shot["provider_id"], shot["url"])).fetchone()
+        rows = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id",
+                            (shot["provider_id"], shot["url"])).fetchall()
+    # one URL can be listed several times (other colour / storage): the error label starts with the page name
+    named = [r for r in rows if (shot["label"] or "").startswith(r["name"])]
+    row = max(named, key=lambda r: len(r["name"])) if named else (rows[0] if rows else None)
     section = shot["section"]
     if row and row["page_type"] in ("sim_only", "payg"):
         # SIM only and PAYG error labels end with their step id, e.g. "[12m-family]" or "[offers]"; without one the page is redone
@@ -569,6 +513,49 @@ def runs_cleanup():
             n = runner.cleanup_old_runs(conn, days)
         flash(f"Deleted {n} run(s) older than {days} days.", "ok")
     return redirect(url_for("runs"))
+
+
+@app.route("/runs/<int:run_id>/download")
+def run_download(run_id):
+    with db.get_db() as conn:
+        run = conn.execute(
+            "SELECT r.id, r.folder, p.key AS provider_key FROM runs r "
+            "JOIN providers p ON p.id=r.provider_id WHERE r.id=?",
+            (run_id,),
+        ).fetchone()
+        if not run:
+            abort(404)
+        rows = conn.execute(
+            "SELECT filename FROM screenshots WHERE run_id=? AND filename != '' ORDER BY seq",
+            (run_id,),
+        ).fetchall()
+
+    folder = os.path.join(db.SCREENSHOT_DIR, *(run["folder"] or "").split("/"))
+    folder_real = os.path.realpath(folder)
+    shots_root = os.path.realpath(db.SCREENSHOT_DIR) + os.sep
+    files = []
+    if run["folder"] and folder_real.startswith(shots_root):
+        for r in rows:
+            name = os.path.basename(r["filename"])
+            path = os.path.realpath(os.path.join(folder_real, name))
+            if path.startswith(folder_real + os.sep) and os.path.isfile(path):
+                files.append((name, path))
+
+    if not files:
+        flash("No screenshot images found for this run.", "error")
+        return redirect(url_for("run_detail", run_id=run_id))
+
+    tmp = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+        for name, path in files:
+            zf.write(path, arcname=name)
+    tmp.seek(0)
+    return send_file(
+        tmp,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"{run['provider_key']}-run-{run['id']}.zip",
+    )
 
 
 @app.route("/shots/<path:rel>")

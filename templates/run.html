@@ -17,6 +17,9 @@
     <div class="pagehead-sub">Started {{ run.started_at|local_time }} IST &middot; <span class="mono">screenshots/{{ run.folder }}</span></div>
   </div>
   <div class="pagehead-actions">
+    {% if all_count %}
+    <a class="btn-link" href="{{ url_for('run_download', run_id=run.id) }}">Download ZIP</a>
+    {% endif %}
     <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
     {% if run.status in ('queued', 'running') %}
     <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" id="cancel-form" style="display:inline"><button class="danger">Cancel run</button></form>

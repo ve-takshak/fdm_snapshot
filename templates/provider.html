@@ -2,7 +2,7 @@
 {% from "_gallery.html" import render_shot_card with context %}
 {% block title %}{{ provider.name }}{% endblock %}
 {% block content %}
-{% set enabled_count = urls|selectattr('enabled')|list|length %}
+{% set enabled_count = urls|selectattr('enabled')|selectattr('group_enabled')|list|length %}
 {% set browser_label = {'chrome': 'Google Chrome', 'msedge': 'Microsoft Edge'}.get(s.browser_channel, 'Built-in Chromium') %}
 
 <div class="crumbs"><a href="{{ url_for('dashboard') }}">Providers</a> &rsaquo; {{ provider.name }}</div>
@@ -153,82 +153,106 @@
   </section>
 </div>
 
+{% macro url_row(u) %}
+<tr {% if u %}data-url-id="{{ u.id }}"{% else %}class="new-url-row"{% endif %}>
+  <td class="nowrap url-order-cell">
+    <span class="drag-handle" title="Drag to reorder or to another group" aria-label="Drag to reorder">&#8942;&#8942;</span>
+    {% if u %}<span class="url-seq muted"></span>{% else %}<span class="badge">New</span>{% endif %}
+    <button type="button" class="sm icon-btn row-up" title="Move up" aria-label="Move up">&uarr;</button>
+    <button type="button" class="sm icon-btn row-down" title="Move down" aria-label="Move down">&darr;</button>
+  </td>
+  <td><input type="checkbox" class="u-enabled" aria-label="Capture this page" {{ 'checked' if not u or u.enabled }}></td>
+  <td><input class="u-name" value="{{ u.name if u }}" placeholder="Page name" aria-label="Page name"></td>
+  <td><input class="u-url wide" value="{{ u.url if u }}" placeholder="https://..." aria-label="URL"></td>
+  <td class="center"><input type="checkbox" class="u-accordion" aria-label="Accordion screenshots" {{ 'checked' if not u or u.accordion_shots }}></td>
+  <td class="center"><input type="checkbox" class="u-slider" aria-label="Slider screenshots" {{ 'checked' if not u or u.slider_shots }}></td>
+  <td><select class="u-type" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.page_type == key }}>{{ text }}</option>{% endfor %}</select></td>
+  <td><input class="u-colour" value="{{ u.colour if u }}" aria-label="Colour"></td>
+  <td><input class="u-storage" value="{{ u.storage if u }}" aria-label="Storage"></td>
+  <td class="nowrap"><button type="button" class="sm danger row-delete">Delete</button></td>
+</tr>
+{% endmacro %}
+
+{% macro url_group(g) %}
+<div class="url-group" {% if g %}data-group-id="{{ g.id }}"{% endif %}>
+  <div class="group-head">
+    <span class="drag-handle group-handle" title="Drag to reorder groups" aria-label="Drag to reorder group">&#8942;&#8942;</span>
+    <button type="button" class="sm icon-btn group-toggle" title="Collapse or expand" aria-label="Collapse or expand" aria-expanded="true">&#9662;</button>
+    <input type="checkbox" class="g-enabled" title="Capture this group" aria-label="Capture this group" {{ 'checked' if not g or g.enabled }}>
+    <input class="g-name" value="{{ g.name if g }}" placeholder="Group name" aria-label="Group name">
+    <span class="group-count muted"></span>
+    <span class="group-actions">
+      <button type="button" class="sm group-import">Import</button>
+      <a class="btn-link sm" href="{{ url_for('sample_csv', key=provider.key) }}">Sample CSV</a>
+      <button type="button" class="sm icon-btn group-up" title="Move group up" aria-label="Move group up">&uarr;</button>
+      <button type="button" class="sm icon-btn group-down" title="Move group down" aria-label="Move group down">&darr;</button>
+      <button type="button" class="sm danger group-delete">Delete group</button>
+    </span>
+  </div>
+  <div class="group-body">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="nowrap">Order</th>
+            <th class="nowrap"><label class="inline" title="Switch all pages of this group"><input type="checkbox" class="toggle-all"> On</label></th>
+            <th class="col-name">Page name</th>
+            <th>URL</th>
+            <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
+            <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
+            <th class="nowrap" title="How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.">Page type</th>
+            <th class="col-variant" title="Product pages only. Blank = Black.">Colour</th>
+            <th class="col-variant" title="Product pages only. Blank = 256GB.">Storage</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>{% if g %}{% for u in g.urls %}{{ url_row(u) }}{% endfor %}{% endif %}</tbody>
+      </table>
+    </div>
+    <button type="button" class="sm add-row">+ Add row</button>
+  </div>
+</div>
+{% endmacro %}
+
 <div class="tab-panel" data-panel="urls" hidden>
   <section class="card" id="urls">
     <div class="card-head">
       <div>
         <h2>URLs to capture</h2>
-        <div class="muted">{{ enabled_count }} enabled of {{ urls|length }} configured pages &middot; drag &#8942;&#8942; or use arrows to change capture order <span id="url-order-status" class="order-status"></span></div>
+        <div class="muted">{{ enabled_count }} enabled of {{ urls|length }} configured pages &middot; screenshots are taken in this order, top to bottom</div>
       </div>
       <div class="gallery-controls">
         <input id="url-filter" class="gallery-search" type="search" placeholder="Filter pages or URLs...">
-        <button type="button" id="add-url-row">+ Add row</button>
-        <button type="submit" form="urls-bulk-form" class="primary">Save changes</button>
+        <button type="button" id="add-group">+ Add group</button>
       </div>
     </div>
 
-    <form id="urls-bulk-form" method="post">
-      <input type="hidden" name="action" value="save_urls">
-      <div class="table-wrap">
-        <table id="urls-table">
-          <thead>
-            <tr>
-              <th class="nowrap">Order</th>
-              <th class="nowrap"><label class="inline" title="Toggle all visible"><input type="checkbox" id="urls-toggle-all"> On</label></th>
-              <th>Page name</th>
-              <th>URL</th>
-              <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
-              <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
-              <th class="nowrap" title="How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.">Page type</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for u in urls %}
-            <tr data-url-id="{{ u.id }}" data-url-search="{{ (u.name ~ ' ' ~ u.url)|lower }}">
-              <td class="nowrap url-order-cell">
-                <input type="hidden" name="url_id" value="{{ u.id }}">
-                <span class="drag-handle" title="Drag to reorder" aria-label="Drag to reorder">&#8942;&#8942;</span>
-                <span class="url-seq muted">{{ loop.index }}</span>
-                <button type="button" class="sm icon-btn url-move-up" title="Move up" aria-label="Move up" {{ 'disabled' if loop.first }}>&uarr;</button>
-                <button type="button" class="sm icon-btn url-move-down" title="Move down" aria-label="Move down" {{ 'disabled' if loop.last }}>&darr;</button>
-              </td>
-              <td><input type="checkbox" class="url-enabled-chk" name="enabled_{{ u.id }}" {{ 'checked' if u.enabled }}></td>
-              <td><input name="name_{{ u.id }}" value="{{ u.name }}"></td>
-              <td><input name="url_{{ u.id }}" value="{{ u.url }}" class="wide"></td>
-              <td class="center"><input type="checkbox" name="accordion_{{ u.id }}" {{ 'checked' if u.accordion_shots }}></td>
-              <td class="center"><input type="checkbox" name="slider_{{ u.id }}" {{ 'checked' if u.slider_shots }}></td>
-              <td><select name="type_{{ u.id }}" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u.page_type == key }}>{{ text }}</option>{% endfor %}</select></td>
-              <td class="nowrap">
-                <button type="submit" class="sm danger" form="del-{{ u.id }}" name="action" value="delete_url" onclick="return confirm('Delete this URL?')">Delete</button>
-              </td>
-            </tr>
-            {% endfor %}
-            <tr class="new-url-row" data-new-idx="0">
-              <td class="nowrap"><span class="badge">New</span><input type="hidden" name="new_idx" value="0"></td>
-              <td><input type="checkbox" class="url-enabled-chk" name="new_enabled_0" checked></td>
-              <td><input name="new_name_0" placeholder="New page name"></td>
-              <td><input name="new_url_0" placeholder="https://..." class="wide"></td>
-              <td class="center"><input type="checkbox" name="new_accordion_0" checked></td>
-              <td class="center"><input type="checkbox" name="new_slider_0" checked></td>
-              <td><select name="new_type_0" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}">{{ text }}</option>{% endfor %}</select></td>
-              <td class="nowrap">
-                <button type="button" class="sm danger remove-new-row" title="Clear or remove row">Remove</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+    <div id="url-groups">{% for g in groups %}{{ url_group(g) }}{% endfor %}</div>
+
+    <div class="save-bar">
+      <span id="url-status" class="muted" role="status"></span>
+      <button type="button" id="save-urls" class="primary">Save changes</button>
+    </div>
+  </section>
+
+  <template id="row-template">{{ url_row(none) }}</template>
+  <template id="group-template">{{ url_group(none) }}</template>
+
+  <dialog id="import-dialog">
+    <form method="post" enctype="multipart/form-data">
+      <h2>Import into &ldquo;<span id="import-group-name"></span>&rdquo;</h2>
+      <p class="muted">CSV or Excel file with the columns of the <a href="{{ url_for('sample_csv', key=provider.key) }}">sample CSV</a>. Only &ldquo;Page name&rdquo; and &ldquo;URL&rdquo; are required.</p>
+      <p><input type="file" name="file" accept=".csv,.xlsx" required></p>
+      <div class="checks">
+        <label><input type="radio" name="mode" value="add" checked> Add to the rows in this group</label>
+        <label><input type="radio" name="mode" value="replace"> Replace all rows in this group</label>
       </div>
       <div class="bulk-actions">
-        <button type="button" id="add-url-row-bottom">+ Add another URL</button>
-        <button type="submit" class="primary">Save changes</button>
+        <button type="button" id="import-cancel">Cancel</button>
+        <button type="submit" class="primary">Import</button>
       </div>
     </form>
-
-    {% for u in urls %}
-    <form id="del-{{ u.id }}" method="post"><input type="hidden" name="url_id" value="{{ u.id }}"></form>
-    {% endfor %}
-  </section>
+  </dialog>
 </div>
 
 <div class="tab-panel" data-panel="settings" hidden>
@@ -300,179 +324,275 @@
 
   activateTab(normalizeTab(window.location.hash), false);
 
+  var box = document.getElementById('url-groups');
   var urlFilter = document.getElementById('url-filter');
-  var urlsBody = document.querySelector('#urls-table tbody');
-  var orderStatus = document.getElementById('url-order-status');
-  var reorderUrl = "{{ url_for('reorder_urls', key=provider.key) }}";
-  var statusTimer = null;
+  var statusEl = document.getElementById('url-status');
+  var saveBtn = document.getElementById('save-urls');
+  var importDialog = document.getElementById('import-dialog');
+  var importAction = "{{ url_for('import_urls', key=provider.key, group_id=0) }}";
+  var collapsedKey = "collapsed-url-groups-{{ provider.key }}";
+  var deletedRows = [];
+  var deletedGroups = [];
+  var dirty = false;
+  var dragged = null;
 
-  function setOrderStatus(msg, isErr) {
-    if (!orderStatus) return;
-    orderStatus.textContent = msg ? '· ' + msg : '';
-    orderStatus.className = 'order-status' + (isErr ? ' is-err' : '');
-    clearTimeout(statusTimer);
-    if (msg) {
-      statusTimer = setTimeout(function () { orderStatus.textContent = ''; }, 2200);
-    }
+  function each(root, selector, fn) { Array.prototype.forEach.call(root.querySelectorAll(selector), fn); }
+  function filtering() { return urlFilter.value.trim() !== ''; }
+
+  function setStatus(msg, isErr) {
+    statusEl.textContent = msg;
+    statusEl.className = isErr ? 'order-status is-err' : 'muted';
   }
 
-  function refreshOrderUI() {
-    if (!urlsBody) return;
-    var rows = Array.prototype.slice.call(urlsBody.querySelectorAll('tr[data-url-id]'));
-    var filtered = urlFilter && urlFilter.value.trim() !== '';
-    rows.forEach(function (row, idx) {
-      var seq = row.querySelector('.url-seq');
-      if (seq) seq.textContent = String(idx + 1);
-      var up = row.querySelector('.url-move-up');
-      var down = row.querySelector('.url-move-down');
-      if (up) up.disabled = filtered || idx === 0;
-      if (down) down.disabled = filtered || idx === rows.length - 1;
-      var handle = row.querySelector('.drag-handle');
-      if (handle) handle.classList.toggle('disabled', filtered);
-    });
+  function markDirty() {
+    dirty = true;
+    setStatus('Unsaved changes', false);
   }
 
-  function saveOrder() {
-    if (!urlsBody) return;
-    var order = Array.prototype.map.call(
-      urlsBody.querySelectorAll('tr[data-url-id]'),
-      function (row) { return Number(row.dataset.urlId); }
-    );
-    fetch(reorderUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: order })
-    }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    }).then(function () {
-      setOrderStatus('Order saved', false);
-    }).catch(function () {
-      setOrderStatus('Could not save order', true);
-    });
-  }
-
-  if (urlFilter && urlsBody) {
-    urlFilter.addEventListener('input', function () {
-      var q = urlFilter.value.trim().toLowerCase();
-      urlsBody.querySelectorAll('tr[data-url-search]').forEach(function (row) {
-        row.hidden = q !== '' && row.dataset.urlSearch.indexOf(q) === -1;
+  // Row numbers, counts and which arrows can be used.
+  function refresh() {
+    var n = 0;
+    var groups = box.querySelectorAll('.url-group');
+    Array.prototype.forEach.call(groups, function (group, gi) {
+      var rows = group.querySelectorAll('tbody tr');
+      var on = 0;
+      Array.prototype.forEach.call(rows, function (row, i) {
+        var seq = row.querySelector('.url-seq');
+        n += 1;
+        if (seq) seq.textContent = String(n);
+        if (row.querySelector('.u-enabled').checked) on += 1;
+        // colour and storage only apply to product pages
+        var product = row.querySelector('.u-type').value === 'product';
+        var colour = row.querySelector('.u-colour');
+        var storage = row.querySelector('.u-storage');
+        colour.disabled = storage.disabled = !product;
+        colour.placeholder = product ? 'Black' : '';
+        storage.placeholder = product ? '256GB' : '';
+        row.querySelector('.row-up').disabled = filtering() || i === 0;
+        row.querySelector('.row-down').disabled = filtering() || i === rows.length - 1;
       });
-      refreshOrderUI();
+      var off = !group.querySelector('.g-enabled').checked;
+      group.classList.toggle('is-off', off);
+      group.querySelector('.group-count').textContent =
+        rows.length + (rows.length === 1 ? ' page' : ' pages') + (off ? ', group skipped' : on < rows.length ? ', ' + on + ' on' : '');
+      group.querySelector('.group-up').disabled = filtering() || gi === 0;
+      group.querySelector('.group-down').disabled = filtering() || gi === groups.length - 1;
     });
+    each(box, '.drag-handle', function (h) { h.classList.toggle('disabled', filtering()); });
   }
 
-  if (urlsBody) {
-    var draggedRow = null;
-    var nextNewIdx = 1;
+  function savedCollapsed() {
+    try { return JSON.parse(localStorage.getItem(collapsedKey)) || []; } catch (e) { return []; }
+  }
 
-    function addNewRow() {
-      var idx = nextNewIdx++;
-      var tr = document.createElement('tr');
-      tr.className = 'new-url-row';
-      tr.dataset.newIdx = String(idx);
-      tr.innerHTML =
-        '<td class="nowrap"><span class="badge">New</span><input type="hidden" name="new_idx" value="' + idx + '"></td>' +
-        '<td><input type="checkbox" class="url-enabled-chk" name="new_enabled_' + idx + '" checked></td>' +
-        '<td><input name="new_name_' + idx + '" placeholder="New page name"></td>' +
-        '<td><input name="new_url_' + idx + '" placeholder="https://..." class="wide"></td>' +
-        '<td class="center"><input type="checkbox" name="new_accordion_' + idx + '" checked></td>' +
-        '<td class="center"><input type="checkbox" name="new_slider_' + idx + '" checked></td>' +
-        '<td><select name="new_type_' + idx + '" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}">{{ text }}</option>{% endfor %}</select></td>' +
-        '<td class="nowrap"><button type="button" class="sm danger remove-new-row" title="Remove row">Remove</button></td>';
-      urlsBody.appendChild(tr);
-      var nameInput = tr.querySelector('input[name="new_name_' + idx + '"]');
-      if (nameInput) nameInput.focus();
-    }
+  function setCollapsed(group, collapsed) {
+    group.classList.toggle('collapsed', collapsed);
+    var btn = group.querySelector('.group-toggle');
+    btn.innerHTML = collapsed ? '&#9656;' : '&#9662;';
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
 
-    var addTop = document.getElementById('add-url-row');
-    var addBottom = document.getElementById('add-url-row-bottom');
-    if (addTop) addTop.addEventListener('click', addNewRow);
-    if (addBottom) addBottom.addEventListener('click', addNewRow);
+  function rememberCollapsed() {
+    var ids = [];
+    each(box, '.url-group.collapsed[data-group-id]', function (g) { ids.push(g.dataset.groupId); });
+    try { localStorage.setItem(collapsedKey, JSON.stringify(ids)); } catch (e) {}
+  }
 
-    var toggleAll = document.getElementById('urls-toggle-all');
-    if (toggleAll) {
-      toggleAll.addEventListener('change', function () {
-        var checked = toggleAll.checked;
-        urlsBody.querySelectorAll('tr:not([hidden]) .url-enabled-chk').forEach(function (chk) {
-          chk.checked = checked;
-        });
-      });
-    }
+  function fromTemplate(id) {
+    return document.getElementById(id).content.firstElementChild.cloneNode(true);
+  }
 
-    urlsBody.addEventListener('click', function (ev) {
-      var rm = ev.target.closest('.remove-new-row');
-      if (rm) {
-        var newRow = rm.closest('tr.new-url-row');
-        if (!newRow) return;
-        if (urlsBody.querySelectorAll('tr.new-url-row').length > 1) {
-          newRow.remove();
-        } else {
-          newRow.querySelectorAll('input[type="text"], input:not([type="checkbox"]):not([type="hidden"])').forEach(function (inp) {
-            inp.value = '';
-          });
-        }
+  function move(el, up) {
+    var other = up ? el.previousElementSibling : el.nextElementSibling;
+    if (!other) return;
+    el.parentNode.insertBefore(up ? el : other, up ? other : el);
+    markDirty();
+    refresh();
+  }
+
+  box.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    var group = btn.closest('.url-group');
+    var row = btn.closest('tbody tr');
+
+    if (btn.classList.contains('group-toggle')) {
+      setCollapsed(group, !group.classList.contains('collapsed'));
+      rememberCollapsed();
+    } else if (btn.classList.contains('add-row')) {
+      var added = fromTemplate('row-template');
+      group.querySelector('tbody').appendChild(added);
+      added.querySelector('.u-name').focus();
+      markDirty();
+      refresh();
+    } else if (btn.classList.contains('row-delete')) {
+      var filled = row.querySelector('.u-name').value.trim() || row.querySelector('.u-url').value.trim();
+      if (filled && !confirm('Delete this URL? It is removed when you save.')) return;
+      if (row.dataset.urlId) deletedRows.push(Number(row.dataset.urlId));
+      row.remove();
+      markDirty();
+      refresh();
+    } else if (btn.classList.contains('row-up') || btn.classList.contains('row-down')) {
+      move(row, btn.classList.contains('row-up'));
+    } else if (btn.classList.contains('group-up') || btn.classList.contains('group-down')) {
+      move(group, btn.classList.contains('group-up'));
+    } else if (btn.classList.contains('group-delete')) {
+      if (group.querySelector('tbody tr')) {
+        alert('This group still has pages. Move them to another group or delete them first.');
         return;
       }
-
-      var up = ev.target.closest('.url-move-up');
-      var down = ev.target.closest('.url-move-down');
-      if (!up && !down) return;
-      var row = ev.target.closest('tr[data-url-id]');
-      if (!row) return;
-      if (up && row.previousElementSibling && row.previousElementSibling.dataset.urlId) {
-        urlsBody.insertBefore(row, row.previousElementSibling);
-      } else if (down && row.nextElementSibling && row.nextElementSibling.dataset.urlId) {
-        urlsBody.insertBefore(row.nextElementSibling, row);
-      } else {
+      if (group.dataset.groupId) deletedGroups.push(Number(group.dataset.groupId));
+      group.remove();
+      markDirty();
+      refresh();
+    } else if (btn.classList.contains('group-import')) {
+      if (dirty) {
+        alert('Save your changes first, then import.');
         return;
       }
-      refreshOrderUI();
-      saveOrder();
-    });
+      importDialog.querySelector('form').reset();
+      importDialog.querySelector('form').action = importAction.replace('/0/', '/' + group.dataset.groupId + '/');
+      document.getElementById('import-group-name').textContent = group.querySelector('.g-name').value;
+      importDialog.showModal();
+    }
+  });
 
-    urlsBody.addEventListener('pointerdown', function (ev) {
-      var handle = ev.target.closest('.drag-handle');
-      if (!handle || handle.classList.contains('disabled')) return;
-      var row = handle.closest('tr[data-url-id]');
-      if (row) row.draggable = true;
-    });
+  document.getElementById('import-cancel').addEventListener('click', function () { importDialog.close(); });
 
-    urlsBody.addEventListener('pointerup', function () {
-      urlsBody.querySelectorAll('tr[draggable="true"]').forEach(function (r) { r.draggable = false; });
-    });
+  document.getElementById('add-group').addEventListener('click', function () {
+    var group = fromTemplate('group-template');
+    box.appendChild(group);
+    group.querySelector('.g-name').focus();
+    markDirty();
+    refresh();
+  });
 
-    urlsBody.addEventListener('dragstart', function (ev) {
-      var row = ev.target.closest('tr[data-url-id]');
-      if (!row || !row.draggable) { ev.preventDefault(); return; }
-      draggedRow = row;
-      row.classList.add('is-dragging');
-      if (ev.dataTransfer) {
-        ev.dataTransfer.effectAllowed = 'move';
-        ev.dataTransfer.setData('text/plain', row.dataset.urlId);
-      }
-    });
+  box.addEventListener('input', markDirty);
+  box.addEventListener('change', function (ev) {
+    if (ev.target.classList.contains('toggle-all')) {
+      each(ev.target.closest('table'), 'tbody tr:not([hidden]) .u-enabled', function (c) { c.checked = ev.target.checked; });
+    }
+    markDirty();
+    refresh();
+  });
 
-    urlsBody.addEventListener('dragover', function (ev) {
-      if (!draggedRow) return;
-      var target = ev.target.closest('tr[data-url-id]');
-      if (!target || target === draggedRow) return;
-      ev.preventDefault();
+  urlFilter.addEventListener('input', function () {
+    var q = urlFilter.value.trim().toLowerCase();
+    box.classList.toggle('filtering', q !== '');
+    each(box, '.url-group', function (group) {
+      var shown = 0;
+      each(group, 'tbody tr', function (row) {
+        var text = (row.querySelector('.u-name').value + ' ' + row.querySelector('.u-url').value).toLowerCase();
+        row.hidden = q !== '' && text.indexOf(q) === -1;
+        if (!row.hidden) shown += 1;
+      });
+      group.hidden = q !== '' && shown === 0;
+    });
+    refresh();
+  });
+
+  // Drag and drop: rows (also between groups) and whole groups, only by their handle.
+  box.addEventListener('pointerdown', function (ev) {
+    var handle = ev.target.closest('.drag-handle');
+    if (!handle || handle.classList.contains('disabled')) return;
+    handle.closest(handle.classList.contains('group-handle') ? '.url-group' : 'tr').draggable = true;
+  });
+  document.addEventListener('pointerup', function () {
+    each(box, '[draggable="true"]', function (el) { el.draggable = false; });
+  });
+  box.addEventListener('dragstart', function (ev) {
+    if (!ev.target.draggable) { ev.preventDefault(); return; }
+    dragged = ev.target;
+    dragged.classList.add('is-dragging');
+    ev.dataTransfer.effectAllowed = 'move';
+    ev.dataTransfer.setData('text/plain', '');
+  });
+  box.addEventListener('dragover', function (ev) {
+    if (!dragged) return;
+    ev.preventDefault();
+    var isRow = dragged.tagName === 'TR';
+    var target = ev.target.closest(isRow ? 'tbody tr' : '.url-group');
+    if (target) {
+      if (target === dragged) return;
       var rect = target.getBoundingClientRect();
       var after = ev.clientY > rect.top + rect.height / 2;
-      urlsBody.insertBefore(draggedRow, after ? target.nextElementSibling : target);
-    });
+      target.parentNode.insertBefore(dragged, after ? target.nextElementSibling : target);
+    } else if (isRow) {
+      // over a group's header or empty space: drop at the end of that group (this is how an empty one is filled)
+      var group = ev.target.closest('.url-group');
+      if (group && !group.contains(dragged)) group.querySelector('tbody').appendChild(dragged);
+    }
+  });
+  box.addEventListener('drop', function (ev) { ev.preventDefault(); });
+  box.addEventListener('dragend', function () {
+    if (!dragged) return;
+    dragged.classList.remove('is-dragging');
+    dragged.draggable = false;
+    dragged = null;
+    markDirty();
+    refresh();
+  });
 
-    urlsBody.addEventListener('dragend', function () {
-      if (draggedRow) {
-        draggedRow.classList.remove('is-dragging');
-        draggedRow.draggable = false;
-        draggedRow = null;
-        refreshOrderUI();
-        saveOrder();
-      }
+  function collect() {
+    return {
+      deleted_rows: deletedRows,
+      deleted_groups: deletedGroups,
+      groups: Array.prototype.map.call(box.querySelectorAll('.url-group'), function (group) {
+        return {
+          id: group.dataset.groupId ? Number(group.dataset.groupId) : null,
+          name: group.querySelector('.g-name').value,
+          enabled: group.querySelector('.g-enabled').checked,
+          rows: Array.prototype.map.call(group.querySelectorAll('tbody tr'), function (row) {
+            return {
+              id: row.dataset.urlId ? Number(row.dataset.urlId) : null,
+              name: row.querySelector('.u-name').value,
+              url: row.querySelector('.u-url').value,
+              enabled: row.querySelector('.u-enabled').checked,
+              accordion: row.querySelector('.u-accordion').checked,
+              slider: row.querySelector('.u-slider').checked,
+              page_type: row.querySelector('.u-type').value,
+              colour: row.querySelector('.u-colour').value,
+              storage: row.querySelector('.u-storage').value
+            };
+          })
+        };
+      })
+    };
+  }
+
+  function save() {
+    saveBtn.disabled = true;
+    setStatus('Saving…', false);
+    fetch("{{ url_for('save_urls', key=provider.key) }}", {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(collect())
+    }).then(function (r) {
+      return r.json().then(function (body) {
+        if (!r.ok) throw new Error(body.error || 'HTTP ' + r.status);
+        dirty = false;
+        history.replaceState(null, '', '#urls');
+        location.reload();
+      });
+    }).catch(function (err) {
+      saveBtn.disabled = false;
+      setStatus('Not saved: ' + err.message, true);
     });
   }
+
+  saveBtn.addEventListener('click', save);
+  box.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); save(); }
+  });
+  window.addEventListener('beforeunload', function (ev) {
+    if (dirty) { ev.preventDefault(); ev.returnValue = ''; }
+  });
+
+  var collapsed = savedCollapsed();
+  each(box, '.url-group[data-group-id]', function (g) {
+    if (collapsed.indexOf(g.dataset.groupId) !== -1) setCollapsed(g, true);
+  });
+  refresh();
 
   var openViewerBtn = document.getElementById('provider-open-viewer');
   if (openViewerBtn) {

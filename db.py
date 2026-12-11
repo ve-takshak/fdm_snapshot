@@ -19,6 +19,13 @@ CREATE TABLE IF NOT EXISTS providers (
     name TEXT NOT NULL,
     base_url TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS url_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,           -- off = no URL of the group is captured
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS provider_urls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -29,7 +36,10 @@ CREATE TABLE IF NOT EXISTS provider_urls (
     accordion_shots INTEGER NOT NULL DEFAULT 1,
     slider_shots INTEGER NOT NULL DEFAULT 1,
     is_product INTEGER NOT NULL DEFAULT 0,        -- replaced by page_type
-    page_type TEXT NOT NULL DEFAULT 'standard'    -- see PAGE_TYPES
+    page_type TEXT NOT NULL DEFAULT 'standard',   -- see PAGE_TYPES
+    group_id INTEGER,                             -- url_groups.id
+    colour TEXT NOT NULL DEFAULT '',              -- product pages; empty = the provider's default
+    storage TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS provider_settings (
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -173,6 +183,27 @@ def _seed_provider(conn, seed):
             )
 
 
+def default_group_id(conn, provider_id):
+    """The provider's first group; "General" is created if it has none."""
+    row = conn.execute("SELECT id FROM url_groups WHERE provider_id=? ORDER BY sort_order, id LIMIT 1",
+                       (provider_id,)).fetchone()
+    if row:
+        return row["id"]
+    return conn.execute("INSERT INTO url_groups (provider_id, name, sort_order) VALUES (?, 'General', 1)",
+                        (provider_id,)).lastrowid
+
+
+def get_urls(conn, provider_id, enabled_only=False):
+    """URLs in capture order: group by group, top to bottom."""
+    where = "u.provider_id=?"
+    if enabled_only:
+        where += " AND u.enabled=1 AND COALESCE(g.enabled, 1)=1"
+    return conn.execute(
+        "SELECT u.*, COALESCE(g.enabled, 1) AS group_enabled FROM provider_urls u "
+        f"LEFT JOIN url_groups g ON g.id=u.group_id WHERE {where} "
+        "ORDER BY g.sort_order IS NULL, g.sort_order, g.id, u.sort_order, u.id", (provider_id,)).fetchall()
+
+
 def _process_alive(pid):
     if not pid:
         return False
@@ -202,10 +233,20 @@ def init_db():
         if "page_type" not in cols:
             conn.execute("ALTER TABLE provider_urls ADD COLUMN page_type TEXT NOT NULL DEFAULT 'standard'")
             conn.execute("UPDATE provider_urls SET page_type='product' WHERE is_product=1")
+        if "group_id" not in cols:
+            conn.execute("ALTER TABLE provider_urls ADD COLUMN group_id INTEGER")
+        for col in ("colour", "storage"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE provider_urls ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
         known = {r["key"] for r in conn.execute("SELECT key FROM providers")}
         for seed in PROVIDER_SEEDS:
             if seed["key"] not in known:
                 _seed_provider(conn, seed)
+        # URLs from before groups existed (or freshly seeded) go into the first group, order unchanged.
+        for r in conn.execute("SELECT DISTINCT provider_id FROM provider_urls WHERE group_id IS NULL").fetchall():
+            gid = default_group_id(conn, r["provider_id"])
+            conn.execute("UPDATE provider_urls SET group_id=? WHERE provider_id=? AND group_id IS NULL",
+                         (gid, r["provider_id"]))
         # Runs left "running" by a process that no longer exists can never finish.
         for r in conn.execute("SELECT id, pid FROM runs WHERE status IN ('queued','running')").fetchall():
             if not _process_alive(r["pid"]):
