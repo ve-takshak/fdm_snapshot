@@ -48,6 +48,93 @@ class BasicsTest(unittest.TestCase):
             with db.get_db() as conn:
                 conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
 
+    def test_browsers_per_run_setting(self):
+        with db.get_db() as conn:
+            self.assertEqual(db.get_browser_count(conn), 2)  # default
+        page = self.client.get("/settings").get_data(as_text=True)
+        self.assertIn("Browsers per run", page)
+        self.assertIn('href="/settings"', self.client.get("/").get_data(as_text=True))
+        try:
+            for sent, saved in (("4", 4), ("1", 1), ("5", 5), ("0", 1), ("99", 5), ("abc", 2)):
+                self.client.post("/settings", data={"browsers": sent})
+                with db.get_db() as conn:
+                    self.assertEqual(db.get_browser_count(conn), saved, sent)
+        finally:
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM app_settings")
+
+    def test_runs_split_into_one_part_per_page(self):
+        from providers import get_provider
+        urls = [{"name": "A", "url": "https://x/a", "page_type": "standard"},
+                {"name": "B", "url": "https://x/b", "page_type": "standard"}]
+        options = {"base_url": "https://x/"}
+        self.assertEqual(len(get_provider("tesco").jobs(urls, options)), 3)  # homepage + 2 pages
+        self.assertEqual(len(get_provider("ee").jobs(urls, options)), 2)
+
+    def test_ee_is_a_separate_provider(self):
+        with db.get_db() as conn:
+            p = conn.execute("SELECT * FROM providers WHERE key='ee'").fetchone()
+            rows = db.get_urls(conn, p["id"])
+            groups = [r["name"] for r in conn.execute(
+                "SELECT name FROM url_groups WHERE provider_id=? ORDER BY sort_order", (p["id"],))]
+        self.assertEqual(p["name"], "EE Limited")
+        self.assertEqual(groups, ["General", "Shop & Products"])
+        self.assertTrue(all(r["page_type"] in db.EE_PAGE_TYPES for r in rows))
+        ee = self.client.get("/provider/ee").get_data(as_text=True)
+        tesco = self.client.get("/provider/tesco").get_data(as_text=True)
+        self.assertIn("Product list", ee)
+        self.assertNotIn("Product list", tesco)
+        self.assertNotIn("Pay as you go SIM</option>", ee)
+        self.assertIn(".product-col { display: none; }", ee)
+        self.assertNotIn(".product-col { display: none; }", tesco)
+        self.assertIn("Pay as you go SIM", tesco)
+
+    def test_ee_url_picks_the_script(self):
+        from providers.ee import FLOWS, LIST_PAGES, STANDARD_PAGES, script_for
+        self.assertLessEqual(set(STANDARD_PAGES.values()) | set(LIST_PAGES.values()), set(FLOWS))
+        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "ee")
+        scripts = {name: script_for({"url": url, "page_type": page_type})
+                   for rows in seed["groups"].values() for name, url, page_type in rows}
+        self.assertEqual(scripts, {
+            "Homepage": "homepage", "Mobile page": "mobile", "EE One": "ee_one", "SIM only contracts": "sim_only",
+            "Safer SIMs": "safer_sims", "Pay as you go SIM only": "plan_tabs", "Data SIM": "length_tabs",
+            "Plans and packs": "full_page", "International calls": "accordions", "Roaming help": "help_hub",
+            "Why EE": "banners", "Inclusive extras": "full_page", "Free SIM": "full_page",
+            "Student Beans offer": "offers_box", "Call abroad help": "full_page", "Travel eSIM UK": "full_page",
+            "iPhone 17 (256GB)": "phone", "Pay as you go phones": "product_list",
+            "Sim free mobile phones": "product_list", "Wearables": "wearables",
+            "Smartwatches without data": "product_list", "Tablets": "tablets"})
+
+    def test_ee_old_page_types_are_converted(self):
+        old = {"ee_phone": "product", "ee_sim_only": "sim_only", "ee_gallery": "list", "ee_wearables": "list",
+               "ee_brand_gallery": "list", "ee_homepage": "standard", "ee_one": "standard"}
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='ee'").fetchone()["id"]
+            ids = {conn.execute("INSERT INTO provider_urls (provider_id, name, url, page_type, enabled) "
+                                "VALUES (?,?,?,?,0)", (pid, k, f"https://ee.co.uk/{k}", k)).lastrowid: new
+                   for k, new in old.items()}
+        try:
+            db.init_db()
+            with db.get_db() as conn:
+                for uid, new in ids.items():
+                    row = conn.execute("SELECT page_type FROM provider_urls WHERE id=?", (uid,)).fetchone()
+                    self.assertEqual(row["page_type"], new)
+        finally:
+            with db.get_db() as conn:
+                for uid in ids:
+                    conn.execute("DELETE FROM provider_urls WHERE id=?", (uid,))
+
+    def test_ee_screenshots_are_named_like_tesco(self):
+        from providers.ee import bridge
+        bridge.start_page({"name": "iPhone 17 (256GB)", "page_type": "product"}, "phone_journey")
+        self.assertEqual(bridge.describe("phone_journey_12m_upfront_30"),
+                         ("iPhone 17 (256GB) 12 months upfront £30", "upfront"))
+        self.assertEqual(bridge.describe("phone_journey_basket"), ("iPhone 17 (256GB) basket", "basket"))
+        bridge.start_page({"name": "Homepage", "page_type": "standard"}, "homepage")
+        self.assertEqual(bridge.describe("homepage"), ("homepage", "homepage"))
+        self.assertEqual(bridge.describe("homepage_banner_02"), ("homepage banner 1 slide 2", "banners"))
+        self.assertEqual(bridge.describe("homepage_menu_02_sim_only"), ("menu SIM only", "menu"))
+
     def test_pages_render(self):
         for path in ("/", "/provider/tesco", "/runs", "/gallery"):
             self.assertEqual(self.client.get(path).status_code, 200, path)
@@ -81,6 +168,8 @@ class BasicsTest(unittest.TestCase):
             self.assertIn("fancybox.css", html)
             self.assertIn(f'data-fancybox="run-{run_id}"', html)
             self.assertIn("Shop page", html)
+            self.assertIn('id="run-view-toggle"', html)
+            self.assertIn('data-grid-id="gallery"', html)
 
             status_resp = self.client.get(f"/runs/{run_id}/status.json")
             self.assertEqual(status_resp.status_code, 200)
@@ -95,6 +184,9 @@ class BasicsTest(unittest.TestCase):
             self.assertIn("002_urls_shop-page.png", gal_html)
             self.assertNotIn("001_homepage_homepage.png", gal_html)
             self.assertNotIn('class="shot-file"', gal_html)
+            self.assertIn('id="gallery-view-toggle"', gal_html)
+            self.assertIn('data-view="grid"', gal_html)
+            self.assertIn('data-view="list"', gal_html)
 
             prov_resp = self.client.get("/provider/tesco")
             self.assertEqual(prov_resp.status_code, 200)
@@ -108,10 +200,10 @@ class BasicsTest(unittest.TestCase):
             p = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()
             run_id = conn.execute(
                 "INSERT INTO runs (provider_id, started_at, status, folder, screenshot_count, error_count, run_date) "
-                "VALUES (?, '2026-12-09T11:00:00Z', 'done', '2026-12-09/tesco', 60, 0, '2026-12-09')",
+                "VALUES (?, '2026-12-09T11:00:00Z', 'done', '2026-12-09/tesco', 135, 0, '2026-12-09')",
                 (p["id"],),
             ).lastrowid
-            for i in range(1, 61):
+            for i in range(1, 136):
                 conn.execute(
                     "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
                     "VALUES (?, ?, ?, ?, 'urls', 'https://www.tescomobile.com/shop', 0, '2026-12-09T11:00:01Z')",
@@ -122,37 +214,49 @@ class BasicsTest(unittest.TestCase):
             p1 = self.client.get(f"/gallery?run_id={run_id}")
             self.assertEqual(p1.status_code, 200)
             html1 = p1.get_data(as_text=True)
-            self.assertIn("Showing 1&ndash;50 of 60 screenshots", html1)
+            self.assertIn("Showing 1&ndash;120 of 135 screenshots", html1)
             self.assertIn("Page 1 of 2", html1)
             self.assertIn("data-src=", html1)
-            self.assertIn("Page 50", html1)
-            self.assertNotIn("Page 51", html1)
-            self.assertNotIn('<option value="25"', html1)
+            self.assertIn("Page 120", html1)
+            self.assertNotIn("Page 121", html1)
+            for opt in ('<option value="120"', '<option value="180"', '<option value="240"'):
+                self.assertIn(opt, html1)
+            self.assertNotIn('<option value="60"', html1)
 
             p2 = self.client.get(f"/gallery?run_id={run_id}&page=2")
             self.assertEqual(p2.status_code, 200)
             html2 = p2.get_data(as_text=True)
-            self.assertIn("Showing 51&ndash;60 of 60 screenshots", html2)
-            self.assertIn("Page 51", html2)
-            self.assertIn("Page 60", html2)
+            self.assertIn("Showing 121&ndash;135 of 135 screenshots", html2)
+            self.assertIn("Page 121", html2)
+            self.assertIn("Page 135", html2)
+
+            p180 = self.client.get(f"/gallery?run_id={run_id}&per_page=180")
+            self.assertEqual(p180.status_code, 200)
+            self.assertIn("Showing 1&ndash;135 of 135 screenshots", p180.get_data(as_text=True))
 
             r1 = self.client.get(f"/runs/{run_id}")
             self.assertEqual(r1.status_code, 200)
             rhtml1 = r1.get_data(as_text=True)
-            self.assertIn("Showing 1&ndash;50 of 60 screenshots", rhtml1)
+            self.assertIn("Showing 1&ndash;120 of 135 screenshots", rhtml1)
             self.assertIn("Page 1 of 2", rhtml1)
-            self.assertIn("Page 50", rhtml1)
-            self.assertNotIn("Page 51", rhtml1)
-            self.assertNotIn('<option value="25"', rhtml1)
+            self.assertIn("Page 120", rhtml1)
+            self.assertNotIn("Page 121", rhtml1)
+            for opt in ('<option value="120"', '<option value="180"', '<option value="240"'):
+                self.assertIn(opt, rhtml1)
+            self.assertNotIn('<option value="60"', rhtml1)
             self.assertIn('data-pill-section="urls"', rhtml1)
-            self.assertIn('<span class="pill-count">60</span>', rhtml1)
+            self.assertIn('<span class="pill-count">135</span>', rhtml1)
 
             r2 = self.client.get(f"/runs/{run_id}?page=2")
             self.assertEqual(r2.status_code, 200)
             rhtml2 = r2.get_data(as_text=True)
-            self.assertIn("Showing 51&ndash;60 of 60 screenshots", rhtml2)
-            self.assertIn("Page 51", rhtml2)
-            self.assertIn("Page 60", rhtml2)
+            self.assertIn("Showing 121&ndash;135 of 135 screenshots", rhtml2)
+            self.assertIn("Page 121", rhtml2)
+            self.assertIn("Page 135", rhtml2)
+
+            r240 = self.client.get(f"/runs/{run_id}?per_page=240")
+            self.assertEqual(r240.status_code, 200)
+            self.assertIn("Showing 1&ndash;135 of 135 screenshots", r240.get_data(as_text=True))
         finally:
             with db.get_db() as conn:
                 conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
@@ -473,6 +577,61 @@ class BasicsTest(unittest.TestCase):
             shutil.rmtree(folder_path, ignore_errors=True)
             with db.get_db() as conn:
                 conn.execute("DELETE FROM runs WHERE id IN (?, ?)", (rid, empty_rid))
+
+    def test_thumbnails_pipeline_and_routes(self):
+        import shutil
+        from PIL import Image
+        import thumbs
+
+        folder = "2026-12-11/thumb-test"
+        folder_path = os.path.join(db.SCREENSHOT_DIR, *folder.split("/"))
+        os.makedirs(folder_path, exist_ok=True)
+        src_path = os.path.join(folder_path, "001_urls_tall.png")
+        Image.new("RGB", (800, 2000), color=(30, 90, 180)).save(src_path, format="PNG")
+
+        try:
+            # Before building: /thumb falls back to original PNG
+            with self.client.get(f"/thumb/{folder}/001_urls_tall.png") as r_before:
+                self.assertEqual(r_before.status_code, 200)
+                self.assertEqual(r_before.mimetype, "image/png")
+
+            st_before = self.client.get("/settings/thumbs/status.json").get_json()
+            self.assertGreaterEqual(st_before["total_images"], 1)
+            self.assertGreaterEqual(st_before["missing"], 1)
+
+            settings_html = self.client.get("/settings").get_data(as_text=True)
+            self.assertIn("Generate missing thumbnails", settings_html)
+            self.assertIn('id="thumb-progress-fill"', settings_html)
+
+            res = thumbs.build_missing()
+            self.assertGreaterEqual(res["created"], 1)
+            self.assertEqual(res["failed"], 0)
+            self.assertEqual(res["missing"], 0)
+
+            thumb_file = thumbs.thumb_path_for(folder_path, "001_urls_tall.png")
+            self.assertTrue(os.path.isfile(thumb_file))
+            self.assertTrue(os.path.isfile(os.path.join(folder_path, ".thumbs", ".done")))
+            with Image.open(thumb_file) as im:
+                self.assertEqual(im.format, "WEBP")
+                self.assertEqual(im.size, (300, 255))
+
+            # After building: /thumb serves WebP while /shots still serves original PNG
+            with self.client.get(f"/thumb/{folder}/001_urls_tall.png") as r_after:
+                self.assertEqual(r_after.status_code, 200)
+                self.assertEqual(r_after.mimetype, "image/webp")
+            with self.client.get(f"/shots/{folder}/001_urls_tall.png") as r_orig:
+                self.assertEqual(r_orig.status_code, 200)
+                self.assertEqual(r_orig.mimetype, "image/png")
+
+            # Second run skips already-built thumbnails
+            res2 = thumbs.build_missing()
+            self.assertEqual(res2["created"], 0)
+
+            start_resp = self.client.post("/settings/thumbs/start", headers={"X-Requested-With": "fetch"})
+            self.assertEqual(start_resp.status_code, 200)
+            self.assertIn("total_images", start_resp.get_json())
+        finally:
+            shutil.rmtree(folder_path, ignore_errors=True)
 
 
 if __name__ == "__main__":

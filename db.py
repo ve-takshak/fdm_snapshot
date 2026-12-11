@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS provider_settings (
     value TEXT NOT NULL,
     PRIMARY KEY (provider_id, key)
 );
+CREATE TABLE IF NOT EXISTS app_settings (       -- settings shared by every provider
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -84,8 +88,20 @@ DEFAULT_SETTINGS = {
     "retention_days": "0",      # 0 = keep everything
 }
 
+# How many browsers one run uses at the same time (Settings page).
+BROWSERS_DEFAULT, BROWSERS_MIN, BROWSERS_MAX = 2, 1, 5
+
 # How a URL is captured.
 PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only", "payg": "Pay as you go SIM"}
+# EE: the same names as Tesco where the outcome is the same. Some types cover several EE pages that
+# each need their own capture script; the URL picks it (providers/ee).
+EE_PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only", "list": "Product list"}
+
+
+def page_types(provider_key):
+    return EE_PAGE_TYPES if provider_key == "ee" else PAGE_TYPES
+
+
 # Which price screenshots a product page gets. The two sets are separate; everything else is the same for both.
 CHECK_TYPES = {"basic": "Basic", "full": "Full checks"}
 
@@ -102,6 +118,44 @@ PROVIDER_SEEDS = [
             "Special offers": "https://www.tescomobile.com/special-offers",
         },
         "settings": {},
+    },
+    {
+        "key": "ee",
+        "name": "EE Limited",
+        "base_url": "https://ee.co.uk/",
+        "settings": {"browser_channel": "chrome"},
+        # group -> (page name, URL, page type)
+        "groups": {
+            "General": [
+                ("Homepage", "https://ee.co.uk/", "standard"),
+                ("Mobile page", "https://ee.co.uk/mobile", "standard"),
+                ("EE One", "https://ee.co.uk/ee-one", "standard"),
+                ("SIM only contracts", "https://ee.co.uk/mobile/sim-only-deals", "sim_only"),
+                ("Safer SIMs", "https://ee.co.uk/mobile/safer-sims", "standard"),
+                ("Pay as you go SIM only", "https://ee.co.uk/mobile/pay-as-you-go-sim-only", "standard"),
+                ("Data SIM", "https://ee.co.uk/mobile/data-sim", "standard"),
+                ("Plans and packs", "https://ee.co.uk/mobile/plans-and-packs", "standard"),
+                ("International calls",
+                 "https://ee.co.uk/mobile/international/pay-monthly-international-calls", "standard"),
+                ("Roaming help", "https://ee.co.uk/help/mobile/roaming", "standard"),
+                ("Why EE", "https://ee.co.uk/why-ee", "standard"),
+                ("Inclusive extras", "https://ee.co.uk/inclusive-extras", "standard"),
+                ("Free SIM", "https://ee.co.uk/mobile/free-sim", "standard"),
+                ("Student Beans offer",
+                 "https://ee.co.uk/mobile/student-discount/student-beans-offer", "standard"),
+                ("Call abroad help", "https://ee.co.uk/help/mobile/roaming/call-abroad", "standard"),
+                ("Travel eSIM UK", "https://ee.co.uk/mobile/travel-esim-uk", "standard"),
+            ],
+            "Shop & Products": [
+                ("iPhone 17 (256GB)",
+                 "https://ee.co.uk/mobile/pay-monthly-phones-gallery/iphone-17-details", "product"),
+                ("Pay as you go phones", "https://ee.co.uk/mobile/pay-as-you-go-phones-gallery", "list"),
+                ("Sim free mobile phones", "https://ee.co.uk/mobile/sim-free", "list"),
+                ("Wearables", "https://ee.co.uk/smart-tech/pay-monthly-wearables-gallery", "list"),
+                ("Smartwatches without data", "https://ee.co.uk/wearables/smart-watches", "list"),
+                ("Tablets", "https://ee.co.uk/computing-tablets/pay-monthly-tablets-gallery", "list"),
+            ],
+        },
     },
 ]
 
@@ -185,8 +239,17 @@ def _seed_provider(conn, seed):
     settings.update(seed.get("settings", {}))
     for k, v in settings.items():
         conn.execute("INSERT INTO provider_settings VALUES (?,?,?)", (pid, k, v))
-    path = os.path.join(DOCS_DIR, seed["excel"])
-    if os.path.exists(path):
+    order = 0
+    for group_pos, (group, rows) in enumerate(seed.get("groups", {}).items(), 1):
+        gid = conn.execute("INSERT INTO url_groups (provider_id, name, sort_order) VALUES (?,?,?)",
+                           (pid, group, group_pos)).lastrowid
+        for name, url, page_type in rows:
+            order += 1
+            conn.execute(
+                "INSERT INTO provider_urls (provider_id, group_id, name, url, page_type, sort_order) "
+                "VALUES (?,?,?,?,?,?)", (pid, gid, name, url, page_type, order))
+    path = os.path.join(DOCS_DIR, seed.get("excel", ""))
+    if seed.get("excel") and os.path.exists(path):
         for order, (name, url) in enumerate(_read_excel_urls(path, seed.get("url_fallbacks", {})), 1):
             conn.execute(
                 "INSERT INTO provider_urls (provider_id, name, url, sort_order) VALUES (?,?,?,?)",
@@ -253,6 +316,11 @@ def init_db():
             conn.execute("ALTER TABLE provider_urls ADD COLUMN check_type TEXT NOT NULL DEFAULT 'basic'")
         if "name" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
             conn.execute("ALTER TABLE runs ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+        # EE used to have a page type for every capture script; now the URL picks the script
+        conn.execute(
+            "UPDATE provider_urls SET page_type = CASE page_type WHEN 'ee_phone' THEN 'product' "
+            "WHEN 'ee_sim_only' THEN 'sim_only' WHEN 'ee_gallery' THEN 'list' WHEN 'ee_wearables' THEN 'list' "
+            "WHEN 'ee_brand_gallery' THEN 'list' ELSE 'standard' END WHERE substr(page_type, 1, 3) = 'ee_'")
         known = {r["key"] for r in conn.execute("SELECT key FROM providers")}
         for seed in PROVIDER_SEEDS:
             if seed["key"] not in known:
@@ -268,6 +336,25 @@ def init_db():
                 conn.execute(
                     "UPDATE runs SET status='failed', finished_at=? WHERE id=?", (utcnow(), r["id"])
                 )
+
+
+def clean_browser_count(value):
+    """A whole number between the limits; anything else is the default."""
+    try:
+        n = int(str(value).strip())
+    except ValueError:
+        return BROWSERS_DEFAULT
+    return min(max(n, BROWSERS_MIN), BROWSERS_MAX)
+
+
+def get_browser_count(conn):
+    row = conn.execute("SELECT value FROM app_settings WHERE key='browsers'").fetchone()
+    return clean_browser_count(row["value"]) if row else BROWSERS_DEFAULT
+
+
+def set_browser_count(conn, value):
+    conn.execute("INSERT INTO app_settings (key, value) VALUES ('browsers', ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(clean_browser_count(value)),))
 
 
 def get_settings(conn, provider_id):

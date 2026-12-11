@@ -10,7 +10,9 @@ from flask import (Flask, Response, abort, flash, jsonify, redirect, render_temp
 
 import db
 import runner
+import thumbs
 import url_list
+from providers import get_provider
 from providers.common import ALL_SECTIONS
 
 app = Flask(__name__)
@@ -33,6 +35,8 @@ STATUS_LABELS = {
     "queued": "Queued", "running": "Running", "done": "Done", "partial": "Partial",
     "failed": "Failed", "cancelled": "Cancelled", "site_unavailable": "Site unavailable",
 }
+PER_PAGE_OPTIONS = (120, 180, 240)
+DEFAULT_PER_PAGE = PER_PAGE_OPTIONS[0]
 
 
 app.add_template_filter(db.local_time, "local_time")
@@ -47,6 +51,8 @@ def inject():
         "SECTION_SHORT": SECTION_SHORT,
         "PAGE_TYPES": db.PAGE_TYPES,
         "CHECK_TYPES": db.CHECK_TYPES,
+        "PER_PAGE_OPTIONS": PER_PAGE_OPTIONS,
+        "DEFAULT_PER_PAGE": DEFAULT_PER_PAGE,
     }
 
 
@@ -59,6 +65,35 @@ def _provider_or_404(conn, key):
 
 def _checked(name):
     return "1" if request.form.get(name) else "0"
+
+
+# ---- settings shared by every provider -------------------------------------
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    with db.get_db() as conn:
+        if request.method == "POST":
+            db.set_browser_count(conn, request.form.get("browsers", ""))
+            flash(f"Saved: {db.get_browser_count(conn)} browser(s) per run.", "ok")
+            return redirect(url_for("settings"))
+        browsers = db.get_browser_count(conn)
+    return render_template("settings.html", browsers=browsers, browsers_min=db.BROWSERS_MIN,
+                           browsers_max=db.BROWSERS_MAX, browsers_default=db.BROWSERS_DEFAULT,
+                           thumb_status=thumbs.get_status())
+
+
+@app.route("/settings/thumbs/start", methods=["POST"])
+def settings_thumbs_start():
+    started = thumbs.start_job()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(started=started, **thumbs.get_status())
+    flash("Thumbnail generation started in the background." if started
+          else "Thumbnail generation is already running.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/thumbs/status.json")
+def settings_thumbs_status():
+    return jsonify(thumbs.get_status())
 
 
 # ---- dashboard --------------------------------------------------------------
@@ -98,9 +133,6 @@ def start():
     elif not chosen:
         flash("Pick at least one thing to capture.", "error")
         return redirect(url_for("provider_detail", key=key))
-    limit = request.form.get("limit", "").strip()
-    if limit.isdigit() and int(limit) > 0:
-        options["limit"] = int(limit)
     try:
         run_id = runner.start_run(provider["id"], options, name=request.form.get("run_name", ""))
     except RuntimeError as exc:
@@ -149,10 +181,12 @@ def provider_detail(key):
             latest_shots = conn.execute(
                 "SELECT * FROM screenshots WHERE run_id=? AND filename != '' ORDER BY seq LIMIT 12",
                 (latest_shot_run["id"],)).fetchall()
+    impl = get_provider(key)
     return render_template("provider.html", provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
+                           PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
-                           sections=ALL_SECTIONS, section_labels=SECTION_LABELS)
+                           sections=impl.sections or ALL_SECTIONS, section_labels=SECTION_LABELS)
 
 
 @app.route("/provider/<key>/urls/save", methods=["POST"])
@@ -179,7 +213,7 @@ def import_urls(key, group_id):
                 abort(404)
             if not upload or not upload.filename:
                 raise ValueError("Choose a CSV or Excel file first.")
-            rows, repeated = url_list.parse_file(upload.filename, upload.read())
+            rows, repeated = url_list.parse_file(upload.filename, upload.read(), key)
             replace = request.form.get("mode") == "replace"
             added, existing = url_list.import_rows(conn, pid, group_id, rows, replace)
         msg = f'{"Replaced" if replace else "Added to"} "{group["name"]}": {added} URL(s) imported.'
@@ -195,14 +229,14 @@ def import_urls(key, group_id):
 def sample_csv(key):
     with db.get_db() as conn:
         _provider_or_404(conn, key)
-    return Response(url_list.sample_csv(), mimetype="text/csv",
+    return Response(url_list.sample_csv(key), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename={key}-urls-sample.csv"})
 
 
 def _parse_pagination():
-    per_page = request.args.get("per_page", 50, type=int)
-    if per_page not in (50, 100):
-        per_page = 50
+    per_page = request.args.get("per_page", DEFAULT_PER_PAGE, type=int)
+    if per_page not in PER_PAGE_OPTIONS:
+        per_page = DEFAULT_PER_PAGE
     page = max(1, request.args.get("page", 1, type=int))
     return per_page, page
 
@@ -354,8 +388,8 @@ def run_detail(run_id):
             "JOIN providers p ON p.id=r.provider_id WHERE r.id=?", (run_id,)).fetchone()
         if not run:
             abort(404)
-        max_seq = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)
+        last_id = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM screenshots WHERE run_id=?", (run_id,)
         ).fetchone()[0]
         failed_steps = [dict(r) for r in conn.execute(
             "SELECT id, label, section FROM screenshots WHERE run_id=? AND is_error=1 ORDER BY seq", (run_id,))]
@@ -378,7 +412,7 @@ def run_detail(run_id):
         selected_section=section,
         search_query=q,
         sections=ALL_SECTIONS,
-        max_seq=max_seq,
+        last_id=last_id,
         failed_steps=failed_steps,
         **pg,
     )
@@ -437,8 +471,8 @@ def run_status(run_id):
             abort(404)
         last = request.args.get("after", 0, type=int)
         shots = conn.execute(
-            "SELECT seq, filename, label, section, url, is_error FROM screenshots "
-            "WHERE run_id=? AND seq>? AND filename != '' ORDER BY seq",
+            "SELECT id, seq, filename, label, section, url, is_error FROM screenshots "
+            "WHERE run_id=? AND id>? AND filename != '' ORDER BY id",
             (run_id, last)).fetchall()
     return jsonify(status=run["status"], status_label=STATUS_LABELS.get(run["status"], run["status"]),
                    screenshot_count=run["screenshot_count"], error_count=run["error_count"],
@@ -568,6 +602,18 @@ def run_download(run_id):
         as_attachment=True,
         download_name=f"{run['provider_key']}-run-{run['id']}.zip",
     )
+
+
+@app.route("/thumb/<path:rel>")
+def serve_thumb(rel):
+    """Serve the WebP thumbnail if generated, otherwise fall back to the original screenshot."""
+    thumb_rel = thumbs.thumb_rel_path(rel)
+    if thumb_rel:
+        root_real = os.path.realpath(db.SCREENSHOT_DIR)
+        thumb_abs = os.path.realpath(os.path.join(root_real, *thumb_rel.split("/")))
+        if thumb_abs.startswith(root_real + os.sep) and os.path.isfile(thumb_abs):
+            return send_from_directory(db.SCREENSHOT_DIR, thumb_rel, max_age=604800)
+    return send_from_directory(db.SCREENSHOT_DIR, rel, max_age=0)
 
 
 @app.route("/shots/<path:rel>")

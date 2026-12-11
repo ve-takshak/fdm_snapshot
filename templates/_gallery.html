@@ -3,6 +3,7 @@
 {%- set sec_label = SECTION_SHORT.get(sec, sec) -%}
 {%- set display_label = s.label or s.filename -%}
 {%- set img_url = url_for('serve_shot', rel=folder ~ '/' ~ s.filename) -%}
+{%- set thumb_url = url_for('serve_thumb', rel=folder ~ '/' ~ s.filename) -%}
 {%- set run_label = ('Run #' ~ s.run_id ~ ' · ' ~ s.provider_name) if show_run_link else '' -%}
 {%- set placeholder = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' -%}
 <figure class="shot-card{{ ' err' if s.is_error }}"
@@ -13,7 +14,7 @@
     <a class="shot-link"
        href="{{ img_url }}"
        data-fancybox="{{ gallery_id }}"
-       data-thumb-src="{{ img_url }}"
+       data-thumb-src="{{ thumb_url }}"
        data-filename="{{ s.filename }}"
        data-label="{{ display_label }}"
        data-section="{{ sec }}"
@@ -22,9 +23,9 @@
        {% if s.url %}data-url="{{ s.url }}"{% endif %}
        {% if run_label %}data-run-label="{{ run_label }}"{% endif %}>
       {% if eager %}
-      <img loading="lazy" decoding="async" src="{{ img_url }}" alt="{{ display_label }}">
+      <img loading="lazy" decoding="async" src="{{ thumb_url }}" alt="{{ display_label }}">
       {% else %}
-      <img loading="lazy" decoding="async" src="{{ placeholder }}" data-src="{{ img_url }}" alt="{{ display_label }}">
+      <img loading="lazy" decoding="async" src="{{ placeholder }}" data-src="{{ thumb_url }}" alt="{{ display_label }}">
       {% endif %}
       <span class="shot-zoom">Inspect</span>
     </a>
@@ -43,13 +44,35 @@
       <span class="shot-sec{{ ' is-err' if s.is_error }}">{{ badge_text }}</span>
       {% endif %}
     </div>
+    {% if s.url %}
+    <div class="shot-list-url" title="{{ s.url }}">{{ s.url }}</div>
+    {% endif %}
     {% if show_run_link %}
     <div class="shot-meta-links">
       <a href="{{ url_for('run_detail', run_id=s.run_id) }}#screenshots">Run #{{ s.run_id }}{% if s.provider_name %} &middot; {{ s.provider_name }}{% endif %}</a>
+      {% if s.created_at %}<span class="shot-list-time muted">{{ (s.created_at|local_time)[:16] }}</span>{% endif %}
+    </div>
+    {% elif s.created_at or s.seq %}
+    <div class="shot-meta-links shot-list-only">
+      <span class="muted">#{{ s.seq }}</span>
+      {% if s.created_at %}<span class="shot-list-time muted">{{ (s.created_at|local_time)[:16] }}</span>{% endif %}
     </div>
     {% endif %}
   </figcaption>
 </figure>
+{%- endmacro %}
+
+{% macro render_view_toggle(toggle_id='gallery-view-toggle', grid_id='gallery-grid') -%}
+<div class="view-toggle" id="{{ toggle_id }}" data-view-toggle data-grid-id="{{ grid_id }}" role="group" aria-label="Screenshots view">
+  <button type="button" class="view-btn active" data-view="grid" aria-pressed="true" title="Grid view">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+    Grid
+  </button>
+  <button type="button" class="view-btn" data-view="list" aria-pressed="false" title="List view (3 columns)">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="4" height="3" rx="0.8"/><rect x="6.5" y="2.5" width="8.5" height="2" rx="0.8"/><rect x="1" y="6.5" width="4" height="3" rx="0.8"/><rect x="6.5" y="7" width="8.5" height="2" rx="0.8"/><rect x="1" y="11" width="4" height="3" rx="0.8"/><rect x="6.5" y="11.5" width="8.5" height="2" rx="0.8"/></svg>
+    List
+  </button>
+</div>
 {%- endmacro %}
 
 {% macro render_shot_summary(page, per_page, shots_len, total_count, total_pages, id_attr='') -%}

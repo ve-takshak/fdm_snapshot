@@ -4,6 +4,7 @@ import sys
 
 import db
 import runner
+import thumbs
 from providers.common import ALL_SECTIONS
 
 
@@ -11,6 +12,8 @@ def main():
     ap = argparse.ArgumentParser(description="Provider screenshot tool")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list providers")
+    t = sub.add_parser("thumbs", help="build missing screenshot thumbnails")
+    t.add_argument("--rebuild", action="store_true", help="regenerate thumbnails for all screenshots")
     r = sub.add_parser("run", help="run a capture")
     r.add_argument("provider")
     r.add_argument("--sections", help=f"comma list of: {','.join(ALL_SECTIONS)}")
@@ -20,11 +23,17 @@ def main():
                                    "SIM only page: page, 12m (all of 12 months), 12m-list, 12m-unlimited-data, 12m-family. "
                                    "Pay as you go SIM page: page, offers, plan-<slug>")
     r.add_argument("--limit", type=int, help="only the first N URLs of the list")
+    r.add_argument("--browsers", type=int, help="browsers working at the same time, 1-5 (default: the Settings page)")
     r.add_argument("--headed", action="store_true", help="show the browser")
     r.add_argument("--headless", action="store_true", help="hide the browser")
     args = ap.parse_args()
 
     db.init_db()
+    if args.cmd == "thumbs":
+        res = thumbs.build_missing(rebuild=args.rebuild)
+        print(f"Thumbnails: {res['created']} created, {res['failed']} failed | "
+              f"Ready: {res['ready']}/{res['total_images']} (missing: {res['missing']})")
+        return 1 if res["failed"] else 0
     with db.get_db() as conn:
         if args.cmd == "list":
             for p in conn.execute("SELECT * FROM providers ORDER BY id"):
@@ -48,6 +57,8 @@ def main():
         options["steps"] = [x.strip() for x in args.steps.split(",") if x.strip()]
     if args.limit:
         options["limit"] = args.limit
+    if args.browsers:
+        options["browsers"] = args.browsers
     if args.headed:
         options["headless"] = False
     if args.headless:

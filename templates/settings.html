@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>Settings</h1>
+    <div class="pagehead-sub">These apply to every provider.</div>
+  </div>
+</div>
+
+<div class="settings-grid">
+  <section class="card settings-card">
+    <div class="card-head">
+      <h2>Capture speed</h2>
+      <span class="badge">{{ browsers }} / run</span>
+    </div>
+    <p class="muted settings-desc">Parallel browsers per capture run. Screenshots stay numbered in list order; lower if a site blocks requests.</p>
+    <form method="post" class="settings-inline-form">
+      <label class="inline-field">Browsers per run
+        <select id="browsers" name="browsers">
+          {% for n in range(browsers_min, browsers_max + 1) %}
+          <option value="{{ n }}" {{ 'selected' if n == browsers }}>{{ n }}{% if n == browsers_default %} (default){% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="primary">Save</button>
+    </form>
+  </section>
+
+  <section class="card settings-card" id="thumbnails">
+    <div class="card-head">
+      <h2>Thumbnails</h2>
+      <span id="thumb-badge" class="badge {{ 'running' if thumb_status.running else ('done' if thumb_status.missing == 0 and thumb_status.total_images > 0 else 'partial') }}">
+        {% if thumb_status.running %}Running{% elif thumb_status.missing == 0 and thumb_status.total_images > 0 %}All ready{% elif thumb_status.total_images == 0 %}No images{% else %}{{ thumb_status.missing }} missing{% endif %}
+      </span>
+    </div>
+    <p class="muted settings-desc">Small 300px WebP previews stored in <code>.thumbs/</code> for fast Gallery &amp; Run loading (falls back to originals).</p>
+
+    <div class="thumb-metrics">
+      <div class="thumb-metric">
+        <span class="tm-label">Total</span>
+        <strong class="tm-val" id="thumb-total">{{ thumb_status.total_images }}</strong>
+      </div>
+      <div class="thumb-metric">
+        <span class="tm-label">Ready</span>
+        <strong class="tm-val" id="thumb-ready">{{ thumb_status.ready }}</strong>
+      </div>
+      <div class="thumb-metric">
+        <span class="tm-label">Missing</span>
+        <strong class="tm-val" id="thumb-missing">{{ thumb_status.missing }}</strong>
+      </div>
+    </div>
+
+    <div id="thumb-progress-wrap" class="thumb-progress-wrap" {% if not thumb_status.running and thumb_status.job_total == 0 %}hidden{% endif %}>
+      {% set pct = ((thumb_status.processed * 100 // thumb_status.job_total) if thumb_status.job_total else (100 if not thumb_status.running and thumb_status.missing == 0 else 0)) %}
+      <div class="thumb-progress-bar"><div id="thumb-progress-fill" style="width:{{ pct }}%"></div></div>
+      <div id="thumb-progress-text" class="muted">
+        {% if thumb_status.running %}
+          Generating: {{ thumb_status.processed }} / {{ thumb_status.job_total }} ({{ thumb_status.created }} created{% if thumb_status.failed %}, {{ thumb_status.failed }} failed{% endif %})
+        {% elif thumb_status.job_total %}
+          Completed: {{ thumb_status.created }} created{% if thumb_status.failed %}, {{ thumb_status.failed }} failed{% endif %}
+        {% endif %}
+      </div>
+    </div>
+
+    <form id="thumb-start-form" method="post" action="{{ url_for('settings_thumbs_start') }}" class="thumb-actions">
+      <button type="submit" id="thumb-start-btn" class="primary" {{ 'disabled' if thumb_status.running or thumb_status.missing == 0 }}>
+        {% if thumb_status.running %}Generating thumbnails...{% elif thumb_status.missing == 0 %}All thumbnails ready{% else %}Generate missing thumbnails ({{ thumb_status.missing }}){% endif %}
+      </button>
+      <span id="thumb-error" class="muted" style="color:#b91c1c">{% if thumb_status.last_error %}Last error: {{ thumb_status.last_error }}{% endif %}</span>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById('thumb-start-form');
+  var btn = document.getElementById('thumb-start-btn');
+  var badge = document.getElementById('thumb-badge');
+  var totalEl = document.getElementById('thumb-total');
+  var readyEl = document.getElementById('thumb-ready');
+  var missingEl = document.getElementById('thumb-missing');
+  var wrap = document.getElementById('thumb-progress-wrap');
+  var fill = document.getElementById('thumb-progress-fill');
+  var text = document.getElementById('thumb-progress-text');
+  var errEl = document.getElementById('thumb-error');
+  var timer = null;
+
+  function render(d) {
+    totalEl.textContent = String(d.total_images);
+    readyEl.textContent = String(d.ready);
+    missingEl.textContent = String(d.missing);
+
+    if (d.running) {
+      badge.className = 'badge running';
+      badge.textContent = 'Running';
+      btn.disabled = true;
+      btn.textContent = 'Generating thumbnails...';
+    } else if (d.missing === 0 && d.total_images > 0) {
+      badge.className = 'badge done';
+      badge.textContent = 'All ready';
+      btn.disabled = true;
+      btn.textContent = 'All thumbnails ready';
+    } else if (d.total_images === 0) {
+      badge.className = 'badge';
+      badge.textContent = 'No images';
+      btn.disabled = true;
+      btn.textContent = 'No images';
+    } else {
+      badge.className = 'badge partial';
+      badge.textContent = d.missing + ' missing';
+      btn.disabled = false;
+      btn.textContent = 'Generate missing thumbnails (' + d.missing + ')';
+    }
+
+    if (d.running || d.job_total > 0) {
+      wrap.hidden = false;
+      var pct = d.job_total > 0 ? Math.min(100, Math.round((d.processed * 100) / d.job_total)) : (d.running ? 0 : 100);
+      fill.style.width = pct + '%';
+      if (d.running) {
+        text.textContent = 'Generating: ' + d.processed + ' / ' + d.job_total + ' (' + d.created + ' created' + (d.failed ? ', ' + d.failed + ' failed' : '') + ')';
+      } else {
+        text.textContent = 'Completed: ' + d.created + ' created' + (d.failed ? ', ' + d.failed + ' failed' : '');
+      }
+    }
+    errEl.textContent = d.last_error ? 'Last error: ' + d.last_error : '';
+
+    if (d.running) {
+      clearTimeout(timer);
+      timer = setTimeout(poll, 800);
+    }
+  }
+
+  function poll() {
+    fetch("{{ url_for('settings_thumbs_status') }}")
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () { timer = setTimeout(poll, 2000); });
+  }
+
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      btn.disabled = true;
+      fetch(form.action, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch' }
+      })
+        .then(function (r) { return r.json(); })
+        .then(render)
+        .catch(function () { form.submit(); });
+    });
+  }
+
+  {% if thumb_status.running %}
+  poll();
+  {% endif %}
+})();
+</script>
+{% endblock %}

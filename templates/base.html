@@ -17,6 +17,7 @@
     <a class="{{ 'active' if request.endpoint == 'dashboard' }}" href="{{ url_for('dashboard') }}">Dashboard</a>
     <a class="{{ 'active' if request.endpoint == 'gallery' }}" href="{{ url_for('gallery') }}">Gallery</a>
     <a class="{{ 'active' if request.endpoint in ('runs', 'run_detail') }}" href="{{ url_for('runs') }}">History</a>
+    <a class="{{ 'active' if request.endpoint == 'settings' }}" href="{{ url_for('settings') }}">Settings</a>
   </nav>
 </header>
 <main>

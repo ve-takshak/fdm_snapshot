@@ -1,9 +1,9 @@
 """Tesco Mobile (https://www.tescomobile.com/): page captures, product pages, SIM only and PAYG flows."""
 import re
 
-from .common import SiteProvider
-from .tesco_payg import PaygFlow
-from .tesco_simonly import SimOnlyFlow
+from ..common import SiteProvider
+from .payg import PaygFlow
+from .simonly import SimOnlyFlow
 
 
 class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
@@ -459,7 +459,11 @@ class TescoProvider(PaygFlow, SimOnlyFlow, SiteProvider):
         """"Are you joining or already with us?" looks the same every time: one screenshot per run."""
         if getattr(ctx, "joining_shot_taken", False):
             return
-        self._modal_shot(ctx, u, label)
+        ctx.only_once = "joining popup"  # with several browsers, only the first in list order is kept
+        try:
+            self._modal_shot(ctx, u, label)
+        finally:
+            ctx.only_once = None
         ctx.joining_shot_taken = True
 
     def _modal_shot(self, ctx, u, label, section="basket"):

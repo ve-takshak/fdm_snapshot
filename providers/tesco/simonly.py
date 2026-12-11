@@ -12,7 +12,7 @@ error label with "[step id]". "<n>m" stands for all steps of that contract lengt
 """
 import re
 
-from .base import RunCancelled, SiteUnavailable, slugify
+from ..base import RunCancelled, SiteUnavailable, slugify
 
 CART_URL = "https://www.tescomobile.com/checkout/cart/"
 

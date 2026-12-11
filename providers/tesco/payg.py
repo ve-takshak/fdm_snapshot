@@ -9,7 +9,7 @@ error label with "[step id]".
 """
 import re
 
-from .base import RunCancelled, SiteUnavailable, slugify
+from ..base import RunCancelled, SiteUnavailable, slugify
 
 
 class PaygFlow:

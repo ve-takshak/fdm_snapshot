@@ -5,6 +5,8 @@ import re
 from playwright.sync_api import Error as PWError
 from playwright.sync_api import TimeoutError as PWTimeout
 
+from .urlbar import add_url_bar
+
 
 class RunCancelled(Exception):
     """Raised inside a run when the user pressed Cancel."""
@@ -22,7 +24,7 @@ def slugify(text, maxlen=60):
 class CaptureContext:
     """One browser page plus numbering, saving, error handling and cancel checks."""
 
-    def __init__(self, page, out_dir, log, record_shot, is_cancelled, settings):
+    def __init__(self, page, out_dir, log, record_shot, is_cancelled, settings, counter=None):
         self.page = page
         self.out_dir = out_dir
         self.log = log
@@ -30,6 +32,9 @@ class CaptureContext:
         self.is_cancelled = is_cancelled
         self.settings = settings
         self.seq = 0
+        self.counter = counter      # screenshot numbers, shared by all the browsers of a run
+        self.job = 0                # position of the page being captured in the run's list
+        self.only_once = None       # set while taking a screenshot that a run needs only one of
         self.shot_count = 0
         self.error_count = 0
         self._consecutive_errors = 0
@@ -106,8 +111,13 @@ class CaptureContext:
             pass
 
     # ---- saving --------------------------------------------------------
+    def take_seq(self):
+        """The number of the next screenshot."""
+        self.seq = next(self.counter) if self.counter else self.seq + 1
+        return self.seq
+
     def _next_name(self, section, label, error=False):
-        self.seq += 1
+        self.take_seq()
         tag = "ERROR" if error else section
         return f"{self.seq:03d}_{tag}_{slugify(label)}.png"
 
@@ -126,6 +136,7 @@ class CaptureContext:
             if full_page:
                 self.prepare_full_page()
             self.page.screenshot(path=path, full_page=full_page, timeout=30000)
+        add_url_bar(path, self.page.url, self.log)
         self.shot_count += 1
         self._consecutive_errors = 0
         self.record_shot(self.seq, name, label, section, url or self.page.url, False)
@@ -145,9 +156,11 @@ class CaptureContext:
             name = ""
             if image:
                 name = self._next_name(section, label, error=True)
-                self.page.screenshot(path=os.path.join(self.out_dir, name), timeout=10000)
+                path = os.path.join(self.out_dir, name)
+                self.page.screenshot(path=path, timeout=10000)
+                add_url_bar(path, self.page.url, self.log)
             else:
-                self.seq += 1
+                self.take_seq()
             self.record_shot(self.seq, name, label, section, url or self.page.url, True)
         except Exception:
             pass
@@ -171,6 +184,20 @@ class CaptureContext:
 class BaseProvider:
     """Every provider has a key and a run() that captures into a CaptureContext."""
     key = ""
+    context_options = {}     # extra settings for the browser, e.g. a user agent
+    sections = None          # the "Start a capture" choices; None = all of them
+    product_options = True   # the Accordion, Slider, Check type, Colour and Storage columns
+
+    consent_selector = "#onetrust-accept-btn-handler"
+
+    def jobs(self, urls, options):
+        """The run as an ordered list of parts, each a function of a CaptureContext.
+
+        Parts must not depend on each other: with several browsers they run at the same time.
+        A provider that does not split its run gets one part, so it uses one browser.
+        """
+        return [lambda ctx: self.run(ctx, urls, options)]
 
     def run(self, ctx, urls, options):
+        """The whole run in one browser, part after part."""
         raise NotImplementedError

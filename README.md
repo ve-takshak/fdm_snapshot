@@ -30,8 +30,17 @@ python -m venv .venv
 ## Using it
 
 * **Dashboard** - one card per provider (last run, URL count). Click a card to open the provider page.
-* **Provider page** - start a capture (tick what to capture; "only the first N URLs" for a quick test), see its runs, change screenshot settings, and edit the URL list (see below).
+* **Provider page** - start a capture (tick what to capture), see its runs, change screenshot settings, and edit the URL list (see below).
 * **History** - every run, its screenshots and log; delete a run (removes its folder) or clean up old runs.
+* **Settings** - **Browsers per run** (1 to 5, default 2), used by every provider. See below.
+
+## Browsers per run
+
+Each browser captures one page of the URL list at a time (the homepage, with its banners and menus, counts as one page), taking the next page as soon as it is free. The steps within a page always run in one browser, in the same order.
+
+When the run ends, the screenshots are numbered in the order of the URL list, so `001`, `002` ... come out the same whatever the number of browsers. While a run is going they appear in the order they are taken.
+
+The number is per run: two providers running at once with 2 browsers each open 4. More browsers need more memory and make a site more likely to block you; if pages start failing, lower it. On the command line: `--browsers 3`.
 
 ## URL list
 
@@ -120,7 +129,7 @@ The totals are only in the screenshots (the log also lists them per option). Not
 
 ## SIM only pages
 
-Set "Page type" to "SIM only" on the SIM only contracts URL (`/shop/sim-only-deals/sim-only-contracts`). The flow is fixed (`providers/tesco_simonly.py`):
+Set "Page type" to "SIM only" on the SIM only contracts URL (`/shop/sim-only-deals/sim-only-contracts`). The flow is fixed (`providers/tesco/simonly.py`):
 
 1. sorts by lowest price, takes a full-page screenshot, then one screenshot per FAQ;
 2. for each contract length in the filter (12, 24, ...) takes a full-page screenshot of its plans;
@@ -131,7 +140,7 @@ Each step is tried up to 3 times. Step ids for retrying from the command line: `
 
 ## Pay as you go SIM pages
 
-Set "Page type" to "Pay as you go SIM" on the Pay as you go essentials URL (`/shop/sim-only-deals/pay-as-you-go-essentials`). The flow is fixed (`providers/tesco_payg.py`):
+Set "Page type" to "Pay as you go SIM" on the Pay as you go essentials URL (`/shop/sim-only-deals/pay-as-you-go-essentials`). The flow is fixed (`providers/tesco/payg.py`):
 
 1. sorts by lowest price and takes a full-page screenshot (`page`);
 2. opens each Clubcard offer popover on qualifying plans and screenshots it, then closes it (`offers`);
@@ -152,9 +161,46 @@ If a step fails, the run page shows a "Failed steps" box with a "Retry this step
 1. Put its URL sheet in `docs/` (columns `PAGES`, `URL`) and add an entry to `PROVIDER_SEEDS` in `db.py`.
 2. Add a class in `providers/` that subclasses `SiteProvider` (set the menu and carousel selectors, add any journeys) and register it in `providers/__init__.py`.
 
+A `SiteProvider` can use several browsers without extra work. A provider with its own flow should implement `jobs()` (see `providers/base.py`): the run as a list of parts that don't depend on each other. Without it, its runs use one browser.
+
 The seed is only read when the provider is missing from the database; after that, edit URLs in the UI.
 
 ## Files
 
 `app.py` web UI - `runner.py` background runs - `cli.py` command line - `db.py` SQLite and seeding -
-`providers/base.py` screenshot helpers - `providers/common.py` shared page capture - `providers/tesco.py` Tesco Mobile.
+`providers/base.py` screenshot helpers - `providers/urlbar.py` the bar with the page URL across the top of every screenshot (needs Pillow) - `providers/common.py` shared page capture - `providers/tesco/` Tesco Mobile.
+
+## EE Limited
+
+A second provider, with its own URL list, page types and settings. Its capture code is in `providers/ee/` (ported from the stand-alone EE scripts) and does not share any capture code with Tesco.
+
+The page type of a URL decides what is captured:
+
+| Page type | What is captured |
+|---|---|
+| Standard | any other page: see the list below |
+| Product page | a phone's page: 12/24/36/48 months with the default, £50 and £100 upfront, deals, every data option, product tabs, checkout, basket. Colour and Storage choose the variant (blank = Black, 256GB) |
+| SIM only | every tab and contract filter, then a basket journey for every 24 month plan on Deals, Standard and Safer SIMs |
+| Product list | every page of products; Wearables is also gone through brand by brand |
+
+Some EE pages need their own capture script. It is picked by the URL (`STANDARD_PAGES` and `LIST_PAGES` in `providers/ee/__init__.py`), and the run log names the script used for each page.
+
+| Standard page | What is captured |
+|---|---|
+| Homepage | full page, banners, deal tabs, sliding cards, every top menu |
+| /mobile | full page, banners, deal tabs with the discount off and on, the pay monthly phones list and its Apple filter |
+| EE One | full page, banners, tabs, sliding cards |
+| Safer SIMs, Pay as you go SIM only, Data SIM | full page plus each other tab |
+| International calls | each accordion opened on its own |
+| Roaming help | each accordion, then every page it links to, with its FAQs |
+| Why EE | full page, each banner, sliding cards |
+| Student Beans offer | the full page at each scroll position of the offers box |
+| anything else | the full page and its sliding cards |
+
+Screenshots are named and filed the same way as Tesco's. EE uses the installed Google Chrome. Retry redoes the whole page that had the error.
+
+```
+.venv\Scripts\python cli.py run ee
+.venv\Scripts\python cli.py run ee --pages "iPhone 17 (256GB)"
+```
+

@@ -78,10 +78,6 @@
         <div class="row">
           <label class="inline">Run name <input name="run_name" maxlength="80" placeholder="optional, e.g. iPhone 17 full check"></label>
         </div>
-        <div class="row">
-          <label class="inline">Only first <input type="number" name="limit" min="1" class="small" placeholder="all"> URLs</label>
-          <span class="muted">(quick test; blank = all)</span>
-        </div>
         <button class="primary" type="submit">Start capture</button>
       </form>
       {% endif %}
@@ -167,10 +163,10 @@
   <td><input type="checkbox" class="u-enabled" aria-label="Capture this page" {{ 'checked' if not u or u.enabled }}></td>
   <td><input class="u-name" value="{{ u.name if u }}" placeholder="Page name" aria-label="Page name"></td>
   <td><input class="u-url wide" value="{{ u.url if u }}" placeholder="https://..." aria-label="URL"></td>
-  <td class="center"><input type="checkbox" class="u-accordion" aria-label="Accordion screenshots" {{ 'checked' if not u or u.accordion_shots }}></td>
-  <td class="center"><input type="checkbox" class="u-slider" aria-label="Slider screenshots" {{ 'checked' if not u or u.slider_shots }}></td>
+  <td class="center product-col"><input type="checkbox" class="u-accordion" aria-label="Accordion screenshots" {{ 'checked' if not u or u.accordion_shots }}></td>
+  <td class="center product-col"><input type="checkbox" class="u-slider" aria-label="Slider screenshots" {{ 'checked' if not u or u.slider_shots }}></td>
   <td><select class="u-type" aria-label="Page type">{% for key, text in PAGE_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.page_type == key }}>{{ text }}</option>{% endfor %}</select></td>
-  <td><select class="u-check" aria-label="Check type">{% for key, text in CHECK_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.check_type == key }}>{{ text }}</option>{% endfor %}</select></td>
+  <td class="product-col"><select class="u-check" aria-label="Check type">{% for key, text in CHECK_TYPES.items() %}<option value="{{ key }}" {{ 'selected' if u and u.check_type == key }}>{{ text }}</option>{% endfor %}</select></td>
   <td><input class="u-colour" value="{{ u.colour if u }}" aria-label="Colour"></td>
   <td><input class="u-storage" value="{{ u.storage if u }}" aria-label="Storage"></td>
   <td class="nowrap"><button type="button" class="sm danger row-delete">Delete</button></td>
@@ -202,10 +198,10 @@
             <th class="nowrap"><label class="inline" title="Switch all pages of this group"><input type="checkbox" class="toggle-all"> On</label></th>
             <th class="col-name">Page name</th>
             <th>URL</th>
-            <th class="nowrap" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
-            <th class="nowrap" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
-            <th class="nowrap" title="How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.">Page type</th>
-            <th class="nowrap" title="Product pages only. Which price screenshots are taken. Basic: every data plan, and upfront costs for offer plans. Full checks: steps through every contract length instead (Full price upfront left out).">Check type</th>
+            <th class="nowrap product-col" title="Take a separate screenshot for each accordion item when opening one closes the others. Accordions that can all be opened at once are always in the full-page screenshot.">Accordion</th>
+            <th class="nowrap product-col" title="Take a screenshot of every slide of sliders and banners on this page.">Slider</th>
+            <th class="nowrap" title="{{ 'How the page is captured. Product page: offers, data options and basket journey (e.g. /shop/apple/iphone-17). SIM only: FAQs and basket journeys for each contract length.' if product_options else 'How the page is captured. Product page: a phone, with its prices and basket journey. SIM only: plans and basket journeys. Product list: every page of products. Standard: all other pages.' }}">Page type</th>
+            <th class="nowrap product-col" title="Product pages only. Which price screenshots are taken. Basic: every data plan, and upfront costs for offer plans. Full checks: steps through every contract length instead (Full price upfront left out).">Check type</th>
             <th class="col-variant" title="Product pages only. Blank = Black.">Colour</th>
             <th class="col-variant" title="Product pages only. Blank = 256GB.">Storage</th>
             <th></th>
@@ -218,6 +214,8 @@
   </div>
 </div>
 {% endmacro %}
+
+{% if not product_options %}<style>.product-col { display: none; }</style>{% endif %}
 
 <div class="tab-panel" data-panel="urls" hidden>
   <section class="card" id="urls">
@@ -271,8 +269,10 @@
       </div>
       <div class="checks-stack">
         <label><input type="checkbox" name="headless" {{ 'checked' if s.headless == '1' }}> Hide the browser window</label>
+        {% if product_options %}
         <label><input type="checkbox" name="capture_banners" {{ 'checked' if s.capture_banners == '1' }}> Capture sliding banners</label>
         <label><input type="checkbox" name="capture_menu" {{ 'checked' if s.capture_menu == '1' }}> Capture menus</label>
+        {% endif %}
       </div>
       <div class="grid2">
         <label>Browser

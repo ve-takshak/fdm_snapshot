@@ -33,12 +33,23 @@ class SiteProvider(BaseProvider):
 
     # ---- run -----------------------------------------------------------
     def run(self, ctx, urls, options):
+        for job in self.jobs(urls, options):
+            job(ctx)
+
+    def jobs(self, urls, options):
+        """The homepage (with its banners and menus), then one part per URL."""
         sections = options.get("sections") or ALL_SECTIONS
-        ctx.consent_selector = self.consent_selector
         base_url = options["base_url"]
+        parts = []
+
+        def part(section, label, fn):
+            def job(ctx):
+                ctx.consent_selector = self.consent_selector
+                self._guard(section, label, ctx, lambda: fn(ctx))
+            parts.append(job)
 
         if "homepage" in sections:
-            self._guard("homepage", "Homepage", ctx, lambda: self._homepage(ctx, base_url, sections))
+            part("homepage", "Homepage", lambda ctx: self._homepage(ctx, base_url, sections))
         if "urls" in sections:
             todo = [u for u in urls if not ("homepage" in sections and _norm(u["url"]) == _norm(base_url))]
             wanted = [n.strip().lower() for n in options.get("pages") or [] if n.strip()]
@@ -50,7 +61,8 @@ class SiteProvider(BaseProvider):
             steps = options.get("steps")  # e.g. ["basket"]: redo only those steps of a product page
             for u in todo:
                 u = dict(u, steps=steps)
-                self._guard("urls", u["name"], ctx, lambda u=u: self._url_page(ctx, u))
+                part("urls", u["name"], lambda ctx, u=u: self._url_page(ctx, u))
+        return parts
 
     def _guard(self, section, label, ctx, fn):
         """Run one step; a failure is recorded and the run moves on."""

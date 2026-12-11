@@ -31,9 +31,18 @@ SAMPLE_ROWS = [
 STALE = "The list was changed somewhere else. Reload the page and try again."
 
 
-def sample_csv():
+EE_SAMPLE_ROWS = [
+    ["Page name", "URL", "Type", "Colour", "Storage", "Enabled"],
+    ["Plans and packs", "https://ee.co.uk/mobile/plans-and-packs", "Standard", "", "", "Yes"],
+    ["iPhone 17 (256GB)", "https://ee.co.uk/mobile/pay-monthly-phones-gallery/iphone-17-details",
+     "Product page", "Black", "256GB", "Yes"],
+    ["Tablets", "https://ee.co.uk/computing-tablets/pay-monthly-tablets-gallery", "Product list", "", "", "Yes"],
+]
+
+
+def sample_csv(provider_key=""):
     out = io.StringIO()
-    csv.writer(out).writerows(SAMPLE_ROWS)
+    csv.writer(out).writerows(EE_SAMPLE_ROWS if provider_key == "ee" else SAMPLE_ROWS)
     return "﻿" + out.getvalue()  # the BOM makes Excel read it as UTF-8
 
 
@@ -50,6 +59,7 @@ def save_layout(conn, provider_id, data):
         raise ValueError("Nothing to save.")
     group_ids = {r["id"] for r in conn.execute("SELECT id FROM url_groups WHERE provider_id=?", (provider_id,))}
     url_ids = {r["id"] for r in conn.execute("SELECT id FROM provider_urls WHERE provider_id=?", (provider_id,))}
+    types = db.page_types(conn.execute("SELECT key FROM providers WHERE id=?", (provider_id,)).fetchone()["key"])
 
     for uid in data.get("deleted_rows") or []:
         conn.execute("DELETE FROM provider_urls WHERE id=? AND provider_id=?", (uid, provider_id))
@@ -78,7 +88,7 @@ def save_layout(conn, provider_id, data):
             if not name or not url:
                 raise ValueError(f'Group "{title}": every row needs both a page name and a URL.')
             position += 1
-            page_type = row.get("page_type") if row.get("page_type") in db.PAGE_TYPES else "standard"
+            page_type = row.get("page_type") if row.get("page_type") in types else "standard"
             check_type = row.get("check_type") if row.get("check_type") in db.CHECK_TYPES else "basic"
             values = (name, url, int(bool(row.get("enabled"))), int(bool(row.get("accordion"))),
                       int(bool(row.get("slider"))), page_type, check_type,
@@ -135,13 +145,13 @@ def _yes_no(value, default, column, line):
     raise ValueError(f'Row {line}: "{column}" must be Yes or No.')
 
 
-def _page_type(value, line):
+def _page_type(value, line, types):
     if not value:
         return "standard"
-    for key, label in db.PAGE_TYPES.items():
+    for key, label in types.items():
         if value.lower() in (key, label.lower()):
             return key
-    raise ValueError(f'Row {line}: unknown type "{value}". Use one of: {", ".join(db.PAGE_TYPES.values())}.')
+    raise ValueError(f'Row {line}: unknown type "{value}". Use one of: {", ".join(types.values())}.')
 
 
 def _check_type(value, line):
@@ -158,7 +168,7 @@ def _same_page(row):
     return row["url"], row["colour"].lower(), row["storage"].lower().replace(" ", "")
 
 
-def parse_file(filename, content):
+def parse_file(filename, content, provider_key=""):
     """Returns (rows, number of duplicate rows left out). Raises ValueError naming the first bad rows."""
     table = [[str(c).strip() for c in row] for row in _read_table(filename, content)]
     start = next((i for i, row in enumerate(table) if any(row)), None)
@@ -179,7 +189,7 @@ def parse_file(filename, content):
                 raise ValueError(f"Row {line}: page name or URL is missing.")
             if not url.lower().startswith(("http://", "https://")):
                 raise ValueError(f"Row {line}: the URL must start with http:// or https://.")
-            page_type = _page_type(item.get("page_type", ""), line)
+            page_type = _page_type(item.get("page_type", ""), line, db.page_types(provider_key))
             extra = 1 if page_type == "standard" else 0  # accordion / slider shots if the file does not say
             row = {"name": name, "url": url, "page_type": page_type,
                    "check_type": _check_type(item.get("check_type", ""), line),

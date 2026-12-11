@@ -1,6 +1,8 @@
 """Starts capture runs in a background thread and keeps their database record up to date."""
+import itertools
 import json
 import os
+import re
 import shutil
 import threading
 from datetime import timedelta
@@ -104,29 +106,26 @@ def cancel_run(run_id):
 def _execute(run_id, override_options=None, resume=False):
     conn = db.connect()
 
-    def log(msg, level="INFO"):
+    def log(msg, level="INFO", on=None):
+        c = on or conn
         line = f"[{db.utcnow()}] [{level}] {msg}\n"
-        conn.execute("UPDATE runs SET log = log || ? WHERE id=?", (line, run_id))
-        conn.commit()
+        c.execute("UPDATE runs SET log = log || ? WHERE id=?", (line, run_id))
+        c.commit()
 
-    def db_counts():
-        n = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=0", (run_id,)).fetchone()[0]
-        e = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=1", (run_id,)).fetchone()[0]
+    def db_counts(c=None):
+        c = c or conn
+        n = c.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=0", (run_id,)).fetchone()[0]
+        e = c.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=1", (run_id,)).fetchone()[0]
         return n, e
 
-    def finish(status, ctx=None):
-        if resume:  # the run holds the screenshots of earlier attempts too
-            shots, errors = db_counts()
-        else:
-            shots = ctx.shot_count if ctx else db_counts()[0]
-            errors = ctx.error_count if ctx else 0
+    def finish(status):
+        shots, errors = db_counts()
         conn.execute(
             "UPDATE runs SET status=?, finished_at=?, screenshot_count=?, error_count=? WHERE id=?",
             (status, db.utcnow(), shots, errors, run_id),
         )
         conn.commit()
 
-    ctx = None
     try:
         run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
         prov = conn.execute("SELECT * FROM providers WHERE id=?", (run["provider_id"],)).fetchone()
@@ -140,58 +139,165 @@ def _execute(run_id, override_options=None, resume=False):
         conn.execute("UPDATE runs SET status='running' WHERE id=?", (run_id,))
         conn.commit()
         out_dir = os.path.join(db.SCREENSHOT_DIR, *run["folder"].split("/"))
+        first_seq = 0
+        if resume:  # carry on the numbering of the screenshots already in this run
+            first_seq = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)).fetchone()[0]
 
-        def record_shot(seq, filename, label, section, url, is_error):
-            conn.execute(
-                "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (run_id, seq, filename, label, section, url, int(is_error), db.utcnow()),
-            )
-            n = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=0", (run_id,)).fetchone()[0]
-            e = conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=1", (run_id,)).fetchone()[0]
-            conn.execute("UPDATE runs SET screenshot_count=?, error_count=? WHERE id=?", (n, e, run_id))
-            conn.commit()
+        part_count = len(get_provider(prov["key"]).jobs(urls, options))
+        browsers = db.clean_browser_count(options.get("browsers") or db.get_browser_count(conn))
+        browsers = max(1, min(browsers, part_count))  # never more browsers than there are pages
 
-        log(f"Starting {prov['name']} run (headless={bool(headless)})")
-        with sync_playwright() as pw:
-            launch = {"headless": bool(headless)}
-            if settings.get("browser_channel"):
-                launch["channel"] = settings["browser_channel"]
-            browser = pw.chromium.launch(**launch)
+        launch = {"headless": bool(headless)}
+        if settings.get("browser_channel"):
+            launch["channel"] = settings["browser_channel"]
+
+        waiting = iter(range(part_count))     # parts not yet taken by a browser, in list order
+        counter = itertools.count(first_seq + 1)
+        lock = threading.Lock()
+        abort = threading.Event()             # one browser hit something that ends the whole run
+        failures = []
+        taken = []                            # (part, screenshot id, only_once key)
+        cancelled = _cancel_flags[run_id]
+
+        def browse(number):
+            """One browser: takes the next waiting part until there are none left."""
+            own = db.connect()
+            tag = f"[Browser {number}] " if browsers > 1 else ""
+            ctx = None
+
+            def say(msg, level="INFO"):
+                log(f"{tag}{msg}", level, on=own)
+
+            def record_shot(seq, filename, label, section, url, is_error):
+                cur = own.execute(
+                    "INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (run_id, seq, filename, label, section, url, int(is_error), db.utcnow()),
+                )
+                n, e = db_counts(own)
+                own.execute("UPDATE runs SET screenshot_count=?, error_count=? WHERE id=?", (n, e, run_id))
+                own.commit()
+                taken.append((ctx.job, cur.lastrowid, ctx.only_once))
+
             try:
-                bctx = browser.new_context(
-                    viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London")
-                page = bctx.new_page()
-                ctx = CaptureContext(page, out_dir, log, record_shot, _cancel_flags[run_id].is_set, settings)
-                if resume:  # carry on the numbering of the screenshots already in this run
-                    ctx.seq = conn.execute(
-                        "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)).fetchone()[0]
-                # Quick availability check so a dead site is reported as such, not as 20 errors.
-                ctx.check_site_available(prov["base_url"])
-                get_provider(prov["key"]).run(ctx, urls, options)
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(**launch)
+                    try:
+                        provider = get_provider(prov["key"])  # one each: providers keep state while capturing
+                        parts = provider.jobs(urls, options)
+                        bctx = browser.new_context(
+                            viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London",
+                            **provider.context_options)
+                        ctx = CaptureContext(bctx.new_page(), out_dir, say, record_shot,
+                                             lambda: cancelled.is_set() or abort.is_set(), settings, counter)
+                        ctx.seq = first_seq
+                        # Quick availability check so a dead site is reported as such, not as 20 errors.
+                        ctx.check_site_available(prov["base_url"])
+                        warm_up = number > 1
+                        while not (cancelled.is_set() or abort.is_set()):
+                            with lock:
+                                i = next(waiting, None)
+                            if i is None:
+                                break
+                            if warm_up:
+                                _accept_cookies(ctx, provider, prov["base_url"])
+                                warm_up = False
+                            ctx.job = i
+                            parts[i](ctx)
+                        if cancelled.is_set():
+                            raise RunCancelled()
+                    finally:
+                        browser.close()
+            except Exception as exc:
+                with lock:
+                    failures.append(exc)
+                abort.set()  # stop the other browsers too
             finally:
-                browser.close()
+                own.close()
 
-        shots, errors = db_counts() if resume else (ctx.shot_count, ctx.error_count)
+        log(f"Starting {prov['name']} run (headless={bool(headless)}, browsers={browsers})")
+        try:
+            if browsers == 1:
+                browse(1)
+            else:
+                threads = [threading.Thread(target=browse, args=(n,), daemon=True, name=f"run-{run_id}-{n}")
+                           for n in range(1, browsers + 1)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+        finally:
+            if browsers > 1:  # also after a cancel: what was captured should be in list order
+                _number_in_list_order(conn, run_id, out_dir, taken, first_seq)
+                log("Screenshots numbered in the order of the URL list")
+        if failures:
+            raise failures[0]  # the first one; the others stopped because of it
+
+        shots, errors = db_counts()
         if shots == 0:
-            finish("failed", ctx)
+            finish("failed")
         elif errors:
-            finish("partial", ctx)
+            finish("partial")
         else:
-            finish("done", ctx)
+            finish("done")
         log(f"Run finished: {shots} screenshots, {errors} errors")
     except RunCancelled:
         log("Run cancelled by user", "WARNING")
-        finish("cancelled", ctx)
+        finish("cancelled")
     except SiteUnavailable as exc:
         log(f"Site unavailable: {exc}", "ERROR")
-        finish("site_unavailable", ctx)
+        finish("site_unavailable")
     except Exception as exc:  # anything unexpected
         log(f"Run crashed: {exc}", "ERROR")
-        finish("failed", ctx)
+        finish("failed")
     finally:
         conn.close()
         _cancel_flags.pop(run_id, None)
+
+
+def _accept_cookies(ctx, provider, base_url):
+    """An extra browser starts without cookies: accept the banner once so it is not in its screenshots."""
+    ctx.consent_selector = provider.consent_selector
+    try:
+        ctx.page.goto(base_url, wait_until="domcontentloaded", timeout=60000)
+        ctx.dismiss_cookies(wait_ms=8000)
+    except Exception as exc:
+        ctx.log(f"Could not open {base_url} first: {str(exc).splitlines()[0]}", "WARNING")
+
+
+def _number_in_list_order(conn, run_id, out_dir, taken, first_seq):
+    """Browsers working side by side number screenshots as they come. Renumber them the way one
+    browser would have: page after page in list order, each page's screenshots in the order taken.
+
+    Of screenshots marked "only once" (taken by more than one browser) the first is kept.
+    """
+    seen, number, renames = set(), first_seq, []
+    for _, shot_id, only_once in sorted(taken, key=lambda t: (t[0], t[1])):
+        row = conn.execute("SELECT filename FROM screenshots WHERE id=? AND run_id=?", (shot_id, run_id)).fetchone()
+        if not row:
+            continue
+        old = row["filename"]
+        if only_once:
+            if only_once in seen:
+                conn.execute("DELETE FROM screenshots WHERE id=?", (shot_id,))
+                if old and os.path.exists(os.path.join(out_dir, old)):
+                    os.remove(os.path.join(out_dir, old))
+                continue
+            seen.add(only_once)
+        number += 1
+        new = re.sub(r"^\d+_", f"{number:03d}_", old)
+        renames.append((shot_id, number, old, new))
+    # two steps, because a new name can still be taken by a file waiting for its own new name
+    for shot_id, _, old, new in renames:
+        if old and old != new and os.path.exists(os.path.join(out_dir, old)):
+            os.replace(os.path.join(out_dir, old), os.path.join(out_dir, f"renaming-{shot_id}"))
+    for shot_id, number, old, new in renames:
+        temp = os.path.join(out_dir, f"renaming-{shot_id}")
+        if os.path.exists(temp):
+            os.replace(temp, os.path.join(out_dir, new))
+        conn.execute("UPDATE screenshots SET seq=?, filename=? WHERE id=?", (number, new, shot_id))
+    conn.commit()
 
 
 # ---- housekeeping -------------------------------------------------------

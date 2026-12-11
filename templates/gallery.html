@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination with context %}
+{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination, render_view_toggle with context %}
 {% block title %}Gallery{% endblock %}
 {% block content %}
 {% set base_args = {
@@ -7,7 +7,7 @@
   'run_id': selected_run_id or None,
   'section': selected_section or None,
   'q': search_query or None,
-  'per_page': (per_page if per_page != 50 else None)
+  'per_page': (per_page if per_page != DEFAULT_PER_PAGE else None)
 } %}
 
 <div class="pagehead">
@@ -51,12 +51,12 @@
     </label>
     <label style="flex:0 0 110px;min-width:110px">Per page
       <select name="per_page" onchange="this.form.submit()">
-        {% for n in (50, 100) %}
+        {% for n in PER_PAGE_OPTIONS %}
         <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }}</option>
         {% endfor %}
       </select>
     </label>
-    {% if selected_provider or selected_run_id or selected_section or search_query or per_page != 50 %}
+    {% if selected_provider or selected_run_id or selected_section or search_query or per_page != DEFAULT_PER_PAGE %}
     <a class="btn-link" href="{{ url_for('gallery') }}">Reset</a>
     {% endif %}
   </form>
@@ -69,6 +69,7 @@
       {{ render_shot_summary(page, per_page, shots|length, total_count, total_pages) }}
     </div>
     <div class="gallery-controls">
+      {{ render_view_toggle('gallery-view-toggle', 'gallery-grid') }}
       <button type="button" class="primary" id="gallery-open-viewer" {% if not shots %}disabled{% endif %}>Open viewer</button>
     </div>
   </div>

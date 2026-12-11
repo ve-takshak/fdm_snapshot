@@ -64,6 +64,7 @@
 
   function createShotFigure(shot, opts) {
     var imgUrl = opts.baseUrl + shot.filename;
+    var thumbUrl = (opts.thumbBase || opts.baseUrl) + shot.filename;
     var sec = shot.section || "other";
     var secLabel = (opts.sectionLabels && opts.sectionLabels[sec]) || sec;
     var label = shot.label || shot.filename;
@@ -78,7 +79,7 @@
     link.className = "shot-link";
     link.href = imgUrl;
     link.setAttribute("data-fancybox", opts.galleryId);
-    link.dataset.thumbSrc = imgUrl;
+    link.dataset.thumbSrc = thumbUrl;
     link.dataset.filename = shot.filename;
     link.dataset.label = label;
     link.dataset.section = sec;
@@ -91,7 +92,7 @@
     img.loading = "lazy";
     img.decoding = "async";
     img.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-    img.dataset.src = imgUrl;
+    img.dataset.src = thumbUrl;
     img.alt = label;
     link.appendChild(img);
 
@@ -148,6 +149,23 @@
     titleRow.appendChild(badge);
 
     cap.appendChild(titleRow);
+
+    if (shot.url) {
+      var urlLine = document.createElement("div");
+      urlLine.className = "shot-list-url";
+      urlLine.title = shot.url;
+      urlLine.textContent = shot.url;
+      cap.appendChild(urlLine);
+    }
+    if (shot.seq) {
+      var metaLine = document.createElement("div");
+      metaLine.className = "shot-meta-links shot-list-only";
+      var seqSpan = document.createElement("span");
+      seqSpan.className = "muted";
+      seqSpan.textContent = "#" + shot.seq;
+      metaLine.appendChild(seqSpan);
+      cap.appendChild(metaLine);
+    }
 
     fig.appendChild(cap);
     return fig;
@@ -293,7 +311,36 @@
     }
   }
 
+  function initViewToggles() {
+    var STORAGE_KEY = "snapshoting_gallery_view";
+    document.querySelectorAll("[data-view-toggle]").forEach(function (toggle) {
+      var grid = document.getElementById(toggle.dataset.gridId || "gallery-grid");
+      function setView(mode) {
+        var isList = mode === "list";
+        if (grid) grid.classList.toggle("is-list", isList);
+        toggle.querySelectorAll(".view-btn[data-view]").forEach(function (b) {
+          var active = b.dataset.view === (isList ? "list" : "grid");
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        try { localStorage.setItem(STORAGE_KEY, isList ? "list" : "grid"); } catch (e) {}
+      }
+      var initial = "grid";
+      try {
+        var param = new URLSearchParams(window.location.search).get("view");
+        if (param === "list" || param === "grid") initial = param;
+        else initial = localStorage.getItem(STORAGE_KEY) || "grid";
+      } catch (e) {}
+      setView(initial);
+      toggle.addEventListener("click", function (ev) {
+        var b = ev.target.closest(".view-btn[data-view]");
+        if (b) setView(b.dataset.view);
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    initViewToggles();
     initLazyImages();
     initFancybox();
   });

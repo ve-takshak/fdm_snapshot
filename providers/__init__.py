@@ -1,8 +1,10 @@
 """Provider registry: add a new provider class here and a seed entry in db.PROVIDER_SEEDS."""
+from .ee import EEProvider
 from .tesco import TescoProvider
 
 PROVIDERS = {
     "tesco": TescoProvider,
+    "ee": EEProvider,
 }
 
 
