@@ -71,6 +71,7 @@
 
     var fig = document.createElement("figure");
     fig.className = "shot-card" + (shot.is_error ? " err" : "");
+    if (shot.id) fig.dataset.id = shot.id;
     fig.dataset.section = sec;
     fig.dataset.error = shot.is_error ? "1" : "0";
     fig.dataset.search = [label, shot.filename, shot.url || "", sec, secLabel].join(" ").toLowerCase();
@@ -161,7 +162,7 @@
       var metaLine = document.createElement("div");
       metaLine.className = "shot-meta-links shot-list-only";
       var seqSpan = document.createElement("span");
-      seqSpan.className = "muted";
+      seqSpan.className = "muted shot-seq";
       seqSpan.textContent = "#" + shot.seq;
       metaLine.appendChild(seqSpan);
       cap.appendChild(metaLine);

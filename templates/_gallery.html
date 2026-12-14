@@ -6,7 +6,7 @@
 {%- set thumb_url = url_for('serve_thumb', rel=folder ~ '/' ~ s.filename) -%}
 {%- set run_label = ('Run #' ~ s.run_id ~ ' · ' ~ s.provider_name) if show_run_link else '' -%}
 {%- set placeholder = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' -%}
-<figure class="shot-card{{ ' err' if s.is_error }}"
+<figure class="shot-card{{ ' err' if s.is_error }}" data-id="{{ s.id }}"
         data-section="{{ sec }}"
         data-error="{{ '1' if s.is_error else '0' }}"
         data-search="{{ (display_label ~ ' ' ~ s.filename ~ ' ' ~ (s.url or '') ~ ' ' ~ sec ~ ' ' ~ sec_label)|lower }}">
@@ -54,7 +54,7 @@
     </div>
     {% elif s.created_at or s.seq %}
     <div class="shot-meta-links shot-list-only">
-      <span class="muted">#{{ s.seq }}</span>
+      <span class="muted shot-seq">#{{ s.seq }}</span>
       {% if s.created_at %}<span class="shot-list-time muted">{{ (s.created_at|local_time)[:16] }}</span>{% endif %}
     </div>
     {% endif %}

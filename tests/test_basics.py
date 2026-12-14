@@ -63,6 +63,50 @@ class BasicsTest(unittest.TestCase):
             with db.get_db() as conn:
                 conn.execute("DELETE FROM app_settings")
 
+    def test_start_form_can_override_browsers_for_one_run(self):
+        import runner
+        seen = []
+        real = runner.start_run
+        runner.start_run = lambda pid, options=None, name="": seen.append(options) or 1
+        try:
+            page = self.client.get("/provider/vodafone").get_data(as_text=True)
+            self.assertIn('name="browsers"', page)
+            self.assertIn("Default (2)", page)
+            for key in ("tesco", "ee", "vodafone"):
+                for sent, expect in (("", None), ("4", 4), ("99", 5), ("0", 1)):
+                    seen.clear()
+                    self.client.post("/start", data={"provider": key, "sec_urls": "1", "sec_products": "1",
+                                                     "sec_homepage": "1", "browsers": sent})
+                    self.assertTrue(seen, (key, sent))
+                    self.assertEqual(seen[0].get("browsers"), expect, (key, sent))
+            with db.get_db() as conn:
+                self.assertEqual(db.get_browser_count(conn), 2)  # Settings value untouched
+        finally:
+            runner.start_run = real
+
+    def test_numbers_stay_in_list_order_while_browsers_work(self):
+        import runner
+        conn = db.connect()
+        try:
+            conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid) "
+                         "VALUES (1,'x','running','t/x','{}','2026-01-01',0)")
+            run_id = conn.execute("SELECT MAX(id) FROM runs").fetchone()[0]
+            taken = []
+            # page 1 is slow: browser B finishes pages 2 and 3 first
+            for job in (1, 2, 1, 0, 0, 2):
+                cur = conn.execute("INSERT INTO screenshots (run_id, seq, filename, created_at) VALUES (?,?,?,'x')",
+                                   (run_id, len(taken) + 1, f"{len(taken)+1:03d}_a.png"))
+                taken.append((job, cur.lastrowid, None))
+                runner._number_live(conn, taken, 0)
+            rows = conn.execute("SELECT id, seq FROM screenshots WHERE run_id=? ORDER BY seq", (run_id,)).fetchall()
+            order = [next(t[0] for t in taken if t[1] == r["id"]) for r in rows]
+            self.assertEqual(order, [0, 0, 1, 1, 2, 2])
+            self.assertEqual([r["seq"] for r in rows], [1, 2, 3, 4, 5, 6])
+        finally:
+            conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
+            conn.commit()
+            conn.close()
+
     def test_runs_split_into_one_part_per_page(self):
         from providers import get_provider
         urls = [{"name": "A", "url": "https://x/a", "page_type": "standard"},
@@ -133,6 +177,47 @@ class BasicsTest(unittest.TestCase):
         bridge.start_page({"name": "Homepage", "page_type": "standard"}, "homepage")
         self.assertEqual(bridge.describe("homepage"), ("homepage", "homepage"))
         self.assertEqual(bridge.describe("homepage_banner_02"), ("homepage banner 1 slide 2", "banners"))
+        self.assertEqual(bridge.describe("homepage_menu_02_sim_only"), ("menu SIM only", "menu"))
+
+    def test_vodafone_urls_pick_the_script(self):
+        from providers.vodafone import script_for
+        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "vodafone")
+        scripts = {name: script_for({"url": url, "page_type": page_type})
+                   for rows in seed["groups"].values() for name, url, page_type in rows}
+        self.assertEqual(scripts["Homepage"][0], "homepage")
+        self.assertEqual(scripts["iPhone 17"][0], "phone")
+        self.assertEqual(scripts["Galaxy S26"][0], "phone")
+        self.assertEqual(scripts["Best SIM only deals"][0], "sim_plans")
+        self.assertEqual(scripts["Vodafone Basics"][0], "basics")
+        self.assertEqual(scripts["Pay monthly phones"][0], "product_list")
+        self.assertEqual(scripts["Samsung phones"][2]["brand"], "samsung")
+        # every standard page of the list has its own steps; none falls back to the general capture
+        self.assertNotIn("page", [prefix for _, prefix, _ in scripts.values()])
+
+    def test_vodafone_is_a_separate_provider(self):
+        from providers import get_provider
+        with db.get_db() as conn:
+            p = conn.execute("SELECT * FROM providers WHERE key='vodafone'").fetchone()
+            rows = db.get_urls(conn, p["id"])
+        self.assertEqual(p["name"], "Vodafone")
+        self.assertEqual(len(get_provider("vodafone").jobs([dict(r) for r in rows], {})), len(rows))
+        self.assertTrue(all(r["page_type"] in db.page_types("vodafone") for r in rows))
+        page = self.client.get("/provider/vodafone").get_data(as_text=True)
+        self.assertIn("Product list", page)
+        self.assertNotIn("Pay as you go SIM</option>", page)
+        sample = self.client.get("/provider/vodafone/urls/sample.csv")
+        self.assertEqual(sample.status_code, 200)
+        self.assertIn("vodafone.co.uk", sample.get_data(as_text=True))
+
+    def test_vodafone_screenshots_are_named_like_tesco(self):
+        from providers.vodafone import bridge
+        bridge.run_state.reset({"name": "iPhone 17", "url": "x"}, "phone")
+        self.assertEqual(bridge.describe("build_your_plan_24_months_upfront_50"),
+                         ("iPhone 17 build your plan 24 months upfront £50", "upfront"))
+        self.assertEqual(bridge.describe("basket"), ("iPhone 17 basket", "basket"))
+        bridge.run_state.reset({"name": "Homepage", "url": "x"}, "homepage")
+        self.assertEqual(bridge.describe("homepage"), ("homepage", "homepage"))
+        self.assertEqual(bridge.describe("homepage_banner_02"), ("homepage banner slide 2", "banners"))
         self.assertEqual(bridge.describe("homepage_menu_02_sim_only"), ("menu SIM only", "menu"))
 
     def test_pages_render(self):

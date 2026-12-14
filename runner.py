@@ -178,7 +178,9 @@ def _execute(run_id, override_options=None, resume=False):
                 n, e = db_counts(own)
                 own.execute("UPDATE runs SET screenshot_count=?, error_count=? WHERE id=?", (n, e, run_id))
                 own.commit()
-                taken.append((ctx.job, cur.lastrowid, ctx.only_once))
+                with lock:
+                    taken.append((ctx.job, cur.lastrowid, ctx.only_once))
+                    _number_live(own, taken, first_seq)
 
             try:
                 with sync_playwright() as pw:
@@ -264,6 +266,24 @@ def _accept_cookies(ctx, provider, base_url):
         ctx.dismiss_cookies(wait_ms=8000)
     except Exception as exc:
         ctx.log(f"Could not open {base_url} first: {str(exc).splitlines()[0]}", "WARNING")
+
+
+def _number_live(conn, taken, first_seq):
+    """While browsers are still working: keep the numbers shown on the run page in list order.
+
+    Only the numbers in the database change; the files are renamed when the run ends, because a
+    file may be being written by another browser right now.
+    """
+    seen, number, updates = set(), first_seq, []
+    for _, shot_id, only_once in sorted(taken, key=lambda t: (t[0], t[1])):
+        if only_once:
+            if only_once in seen:
+                continue  # a copy taken by another browser: deleted at the end
+            seen.add(only_once)
+        number += 1
+        updates.append((number, shot_id))
+    conn.executemany("UPDATE screenshots SET seq=? WHERE id=?", updates)
+    conn.commit()
 
 
 def _number_in_list_order(conn, run_id, out_dir, taken, first_seq):

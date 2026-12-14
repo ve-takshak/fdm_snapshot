@@ -204,3 +204,20 @@ Screenshots are named and filed the same way as Tesco's. EE uses the installed G
 .venv\Scripts\python cli.py run ee --pages "iPhone 17 (256GB)"
 ```
 
+## Vodafone
+
+A third provider, ported from the stand-alone Vodafone scripts into `providers/vodafone/` (`mobile.py` home page, phone lists and phone journey; `sim_info.py` SIM only, terms, help and the other pages). It does not share capture code with Tesco or EE. It has the same four page types as EE:
+
+| Page type | What is captured |
+|---|---|
+| Standard | the full page with its banners, sliding cards and tabs. Many pages add their own steps (accordions one by one, popups, terms PDFs, offer links); the URL picks them. The homepage also captures every top menu and the pages behind the menu item after "Support" |
+| Product page | a phone: its page and offer popups, 24/36/48 months with upfront costs, every airtime plan and data amount, the add-ons page, the basket. Colour chooses the variant (blank = Black); Storage is not used |
+| SIM only | the page, then every plan through to its basket (and the Vodafone Together prices) |
+| Product list | every product loaded, then the accordions one by one. A brand's address (`.../pay-monthly-contracts/apple`) is the phone list filtered to that brand, condition New |
+
+Vodafone uses the installed Google Chrome. Retry redoes the whole page that had the error.
+
+```
+.venv\Scripts\python cli.py run vodafone
+.venv\Scripts\python cli.py run vodafone --pages "iPhone 17"
+```

@@ -40,9 +40,20 @@ EE_SAMPLE_ROWS = [
 ]
 
 
+VODAFONE_SAMPLE_ROWS = [
+    ["Page name", "URL", "Type", "Colour", "Storage", "Enabled"],
+    ["Network", "https://www.vodafone.co.uk/network", "Standard", "", "", "Yes"],
+    ["iPhone 17", "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/apple/iphone-17",
+     "Product page", "Black", "", "Yes"],
+    ["Samsung phones", "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/samsung",
+     "Product list", "", "", "Yes"],
+]
+SAMPLES = {"ee": EE_SAMPLE_ROWS, "vodafone": VODAFONE_SAMPLE_ROWS}
+
+
 def sample_csv(provider_key=""):
     out = io.StringIO()
-    csv.writer(out).writerows(EE_SAMPLE_ROWS if provider_key == "ee" else SAMPLE_ROWS)
+    csv.writer(out).writerows(SAMPLES.get(provider_key, SAMPLE_ROWS))
     return "﻿" + out.getvalue()  # the BOM makes Excel read it as UTF-8
 
 

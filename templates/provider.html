@@ -77,6 +77,12 @@
         </div>
         <div class="row">
           <label class="inline">Run name <input name="run_name" maxlength="80" placeholder="optional, e.g. iPhone 17 full check"></label>
+          <label class="inline" title="Only for this run. The default is set on the Settings page.">Browsers
+            <select name="browsers">
+              <option value="">Default ({{ browsers_default_now }})</option>
+              {% for n in range(browsers_min, browsers_max + 1) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+            </select>
+          </label>
         </div>
         <button class="primary" type="submit">Start capture</button>
       </form>

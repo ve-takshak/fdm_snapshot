@@ -292,6 +292,21 @@
       });
 
       if (d.shots.length > 0) updateSummaryAndPills();
+      // several browsers: numbers are kept in list order, so show the cards that way too
+      if (galleryEl && d.seqs) {
+        var cards = Array.prototype.slice.call(galleryEl.querySelectorAll('figure.shot-card[data-id]'));
+        cards.forEach(function (c) {
+          var n = d.seqs[c.dataset.id];
+          if (n === undefined) return;
+          c.dataset.seq = n;
+          var sp = c.querySelector('.shot-seq');
+          if (sp) sp.textContent = '#' + n;
+        });
+        var sorted = cards.slice().sort(function (a, b) { return (a.dataset.seq || 0) - (b.dataset.seq || 0); });
+        if (sorted.some(function (c, i) { return c !== cards[i]; })) {
+          sorted.forEach(function (c) { galleryEl.appendChild(c); });
+        }
+      }
       // reload: the screenshots may have been renumbered, and failed steps get their Retry buttons
       if (d.finished) { window.location.reload(); return; }
       setTimeout(tick, 2000);

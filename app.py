@@ -133,6 +133,9 @@ def start():
     elif not chosen:
         flash("Pick at least one thing to capture.", "error")
         return redirect(url_for("provider_detail", key=key))
+    browsers = request.form.get("browsers", "").strip()
+    if browsers:  # this run only; the Settings page value is not changed
+        options["browsers"] = db.clean_browser_count(browsers)
     try:
         run_id = runner.start_run(provider["id"], options, name=request.form.get("run_name", ""))
     except RuntimeError as exc:
@@ -182,7 +185,10 @@ def provider_detail(key):
                 "SELECT * FROM screenshots WHERE run_id=? AND filename != '' ORDER BY seq LIMIT 12",
                 (latest_shot_run["id"],)).fetchall()
     impl = get_provider(key)
-    return render_template("provider.html", provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
+    with db.get_db() as conn2:
+        default_browsers = db.get_browser_count(conn2)
+    return render_template("provider.html", browsers_default_now=default_browsers, browsers_min=db.BROWSERS_MIN,
+                           browsers_max=db.BROWSERS_MAX, provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
@@ -474,9 +480,12 @@ def run_status(run_id):
             "SELECT id, seq, filename, label, section, url, is_error FROM screenshots "
             "WHERE run_id=? AND id>? AND filename != '' ORDER BY id",
             (run_id, last)).fetchall()
+        # numbers change while several browsers work: send them all so the page can re-sort
+        seqs = {r["id"]: r["seq"] for r in conn.execute(
+            "SELECT id, seq FROM screenshots WHERE run_id=? AND filename != ''", (run_id,))}
     return jsonify(status=run["status"], status_label=STATUS_LABELS.get(run["status"], run["status"]),
                    screenshot_count=run["screenshot_count"], error_count=run["error_count"],
-                   log=db.local_log(run["log"]), shots=[dict(s) for s in shots],
+                   log=db.local_log(run["log"]), shots=[dict(s) for s in shots], seqs=seqs,
                    finished=run["status"] not in ("queued", "running"))
 
 
