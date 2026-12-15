@@ -183,6 +183,10 @@ def _execute(run_id, override_options=None, resume=False):
         progress = Progress(all_parts)
         browsers = db.clean_browser_count(options.get("browsers") or db.get_browser_count(conn))
         browsers = max(1, min(browsers, part_count))  # never more browsers than there are pages
+        own_browser = (settings.get("own_browser_url") or "").strip() \
+            if getattr(get_provider(prov["key"]), "own_browser", False) else ""
+        if own_browser:
+            browsers = 1      # one window of the person's own Chrome
 
         launch = {"headless": bool(headless)}
         if settings.get("browser_channel"):
@@ -239,14 +243,22 @@ def _execute(run_id, override_options=None, resume=False):
 
             try:
                 with sync_playwright() as pw:
-                    browser = pw.chromium.launch(**launch)
+                    page = None
+                    if own_browser:
+                        # the person's own Chrome, started by them (their profile, their cookies): a tab of it is used
+                        browser = pw.chromium.connect_over_cdp(own_browser)
+                        page = browser.contexts[0].new_page()
+                        page.set_viewport_size({"width": 1440, "height": 900})
+                    else:
+                        browser = pw.chromium.launch(**launch)
                     try:
                         provider = get_provider(prov["key"])  # one each: providers keep state while capturing
                         parts = provider.jobs(urls, options)
-                        bctx = browser.new_context(
-                            viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London",
-                            **provider.context_options)
-                        ctx = CaptureContext(bctx.new_page(), out_dir, say, record_shot,
+                        if page is None:
+                            page = browser.new_context(
+                                viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London",
+                                **provider.context_options).new_page()
+                        ctx = CaptureContext(page, out_dir, say, record_shot,
                                              lambda: cancelled.is_set() or abort.is_set(), settings, counter, gate)
                         ctx.seq = first_seq
                         ctx.report = lambda *step: save_progress(own, progress.step, *step)
@@ -267,7 +279,10 @@ def _execute(run_id, override_options=None, resume=False):
                         if cancelled.is_set():
                             raise RunCancelled()
                     finally:
-                        browser.close()
+                        if own_browser:
+                            page.close()        # only the tab this run opened; the person's Chrome stays open
+                        else:
+                            browser.close()
             except Exception as exc:
                 with lock:
                     failures.append(exc)

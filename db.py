@@ -90,6 +90,7 @@ DEFAULT_SETTINGS = {
     "export_campaign": "",      # text put in front of the Promotion column of that CSV
     "tplink_lookup": "1",       # Tapo: products missing from the store may be looked up on tp-link.com
     "tplink_url": "https://www.tp-link.com/uk/",
+    "own_browser_url": "",      # providers that can drive the person's own Chrome (see providers/simplisafe)
 }
 
 # How many browsers one run uses at the same time (Settings page).
@@ -106,10 +107,17 @@ TAPO_PAGE_TYPES = {"standard": "Standard", "collection": "Collection page",
                    "collection_products": "Collection + products"}  # more are added as the capture steps for them are decided
 
 
+SIMPLISAFE_PAGE_TYPES = {"standard": "Standard", "collection_products": "Shop page + products",
+                         "cart_items": "Products with cart steps",
+                         "build_page": "Build page (accordions + details)"}  # more are added as the capture steps for them are decided
+
+
 def page_types(provider_key):
     # Vodafone has the same four types as EE
     if provider_key == "tapo":
         return TAPO_PAGE_TYPES
+    if provider_key == "simplisafe":
+        return SIMPLISAFE_PAGE_TYPES
     return EE_PAGE_TYPES if provider_key in ("ee", "vodafone") else PAGE_TYPES
 
 
@@ -281,6 +289,28 @@ PROVIDER_SEEDS = [
                 ("Senior discount", "https://uk.store.tapo.com/pages/seniordiscount", "standard"),
                 ("Youth discount", "https://uk.store.tapo.com/pages/youthdiscount", "standard"),
                 ("Tapo Care", "https://uk.store.tapo.com/pages/tapo-care", "standard"),
+            ],
+        },
+    },
+    {
+        "key": "simplisafe",
+        "name": "SimpliSafe",
+        "base_url": "https://simplisafe.co.uk/",
+        "settings": {"browser_channel": "chrome", "export_products": "1",
+                     "export_campaign": ("Get free 30 Days of 24/7 Pro Premium Monitoring plan on purchasing complete "
+                                         "security system || All orders come with our unconditional 60 Day "
+                                         "Money-Back Guarantee. ")},
+        "groups": {
+            "General": [
+                ("Homepage", "https://simplisafe.co.uk/", "standard"),
+                ("Refer a friend", "https://simplisafe.co.uk/refer-a-friend", "standard"),
+                ("Professional alarm monitoring", "https://simplisafe.co.uk/professional-alarm-monitoring",
+                 "standard"),
+            ],
+            "Shop": [
+                ("Shop packages", "https://simplisafe.co.uk/home-security-shop-packages", "collection_products"),
+                ("Alarm sensors", "https://simplisafe.co.uk/alarm-sensors", "cart_items"),
+                ("Build my system", "https://simplisafe.co.uk/build-my-system", "build_page"),
             ],
         },
     },

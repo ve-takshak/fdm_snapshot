@@ -117,6 +117,35 @@ class BasicsTest(unittest.TestCase):
         self.assertEqual(len(get_provider("tapo").jobs(urls, {})), 2)
         self.assertEqual(len(get_provider("tapo").jobs(urls, {"pages": ["offers"]})), 1)
 
+    def test_simplisafe_is_a_separate_provider(self):
+        from providers import get_provider
+        page = self.client.get("/provider/simplisafe").get_data(as_text=True)
+        self.assertIn("https://simplisafe.co.uk/", page)
+        self.assertEqual(list(db.page_types("simplisafe")), ["standard", "collection_products", "cart_items", "build_page"])
+        urls = [{"name": "Homepage", "url": "https://simplisafe.co.uk/", "page_type": "standard"},
+                {"name": "Other", "url": "https://simplisafe.co.uk/other", "page_type": "standard"}]
+        urls[1]["page_type"] = "collection_products"
+        self.assertEqual(len(get_provider("simplisafe").jobs(urls, {})), 2)
+        self.assertEqual(len(get_provider("simplisafe").jobs(urls, {"pages": ["other"]})), 1)
+
+    def test_simplisafe_sheet_row(self):
+        from providers.simplisafe import export
+        data = {"name": "Entry Sensor", "card": "Entry Sensor\nProtects doors\n£14.99\nSee details\nAdd to cart",
+                "popup": "Entry Sensor\n£14.99\nMagnetic Strip\n1 CR-2032 Lithium 3V battery (included)\nAdd to cart\nClose"}
+        row = export.build_row(data, "Entry Sensor", "Promo text ")
+        self.assertEqual((row["Product Category"], row["Promotional Price"], row["Standard Price"], row["Promotion"]),
+                         ("Contact Sensor", "£14.99", "£14.99", "Promo text"))
+        self.assertEqual(row["Description"], "Magnetic Strip, 1 CR-2032 Lithium 3V battery (included)")
+        self.assertEqual(row["Provider"], "SimpliSafe")
+        self.assertEqual(export.prices("Was £179.99 now £159.99"), ("£159.99", "£179.99"))
+        self.assertEqual(export.prices("no price here"), ("-", "-"))
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(export.write_row(d, row))
+            self.assertFalse(export.write_row(d, dict(row)))     # a product already in the sheet is not added again
+        page = self.client.get("/provider/simplisafe").get_data(as_text=True)
+        self.assertIn("same for every product", page)
+
     def test_very_long_page_is_captured_in_slices(self):
         import tempfile
         from PIL import Image

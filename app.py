@@ -176,6 +176,8 @@ def provider_detail(key):
                 if getattr(get_provider(key), "product_export", False):
                     db.set_setting(conn, pid, "export_products", _checked("export_products"))
                     db.set_setting(conn, pid, "export_campaign", request.form.get("export_campaign", "").strip()[:300])
+                if getattr(get_provider(key), "own_browser", False):
+                    db.set_setting(conn, pid, "own_browser_url", request.form.get("own_browser_url", "").strip()[:200])
                 if getattr(get_provider(key), "sheet_lookup", False):
                     db.set_setting(conn, pid, "tplink_lookup", _checked("tplink_lookup"))
                     db.set_setting(conn, pid, "tplink_url",
@@ -212,7 +214,9 @@ def provider_detail(key):
                            browsers_max=db.BROWSERS_MAX, provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
                            product_export=getattr(impl, "product_export", False),
+                           campaign_label=getattr(impl, "campaign_label", "Text in front of the Promotion column of that CSV"),
                            sheet_lookup=getattr(impl, "sheet_lookup", False),
+                           own_browser=getattr(impl, "own_browser", False),
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
                            sections=impl.sections or ALL_SECTIONS, section_labels=SECTION_LABELS)

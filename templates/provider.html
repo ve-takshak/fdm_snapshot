@@ -290,7 +290,14 @@
       <label>TP-Link site used for that lookup <input name="tplink_url" maxlength="300" value="{{ s.tplink_url }}" placeholder="https://www.tp-link.com/uk/"></label>
       {% endif %}
       {% if product_export %}
-      <label>Text in front of the Promotion column of that CSV <input name="export_campaign" maxlength="300" value="{{ s.export_campaign }}" placeholder="e.g. Secret Santa Promotion - Unwrap a discount or Gift"></label>
+      <label>{{ campaign_label }} <input name="export_campaign" maxlength="300" value="{{ s.export_campaign }}" placeholder="e.g. Secret Santa Promotion - Unwrap a discount or Gift"></label>
+      {% endif %}
+      {% if own_browser %}
+      <label>Use my own Chrome (address of its debugging port, e.g. http://127.0.0.1:9222; empty = the tool starts its own browser)
+        <input name="own_browser_url" maxlength="200" value="{{ s.own_browser_url }}" placeholder="http://127.0.0.1:9222"></label>
+      <p class="muted">For a site that shows a "Press &amp; Hold" check to the tool's browser: start Chrome with
+        <code>start-chrome-for-tool.bat</code> (in the project folder), pass the check in that window yourself, leave it
+        open and start the run. The run then uses that window, with one browser only, and does not close it.</p>
       {% endif %}
       <div class="grid2">
         <label>Browser
