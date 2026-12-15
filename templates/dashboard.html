@@ -43,7 +43,7 @@
         <a class="site" href="{{ c.p.base_url }}" target="_blank" rel="noopener noreferrer">{{ c.p.base_url }} &nearr;</a>
       </div>
       {% if c.last %}
-      <a class="badge {{ c.last.status }}" href="{{ url_for('run_detail', run_id=c.last.id) }}">#{{ c.last.id }} &middot; {{ STATUS_LABELS.get(c.last.status, c.last.status) }}</a>
+      <a class="badge {{ state_of(c.last) }}" href="{{ url_for('run_detail', run_id=c.last.id) }}">#{{ c.last.id }} &middot; {{ STATUS_LABELS.get(state_of(c.last), state_of(c.last)) }}</a>
       {% else %}
       <span class="badge">Idle</span>
       {% endif %}
@@ -97,7 +97,7 @@
           <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a>{% if r.name %} {{ r.name }}{% endif %}</td>
           <td><a href="{{ url_for('provider_detail', key=r.provider_key) }}">{{ r.provider_name }}</a></td>
           <td>{{ r.started_at|local_time }}</td>
-          <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+          <td><span class="badge {{ state_of(r) }}">{{ STATUS_LABELS.get(state_of(r), state_of(r)) }}</span></td>
           <td>{{ r.screenshot_count }}</td>
           <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
           <td class="nowrap">

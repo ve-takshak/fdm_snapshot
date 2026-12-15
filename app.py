@@ -9,6 +9,7 @@ from flask import (Flask, Response, abort, flash, jsonify, redirect, render_temp
                    send_file, send_from_directory, url_for)
 
 import db
+import progress
 import runner
 import thumbs
 import url_list
@@ -33,7 +34,7 @@ SECTION_SHORT = {
 }
 STATUS_LABELS = {
     "queued": "Queued", "running": "Running", "done": "Done", "partial": "Partial",
-    "failed": "Failed", "cancelled": "Cancelled", "site_unavailable": "Site unavailable",
+    "failed": "Failed", "cancelled": "Cancelled", "site_unavailable": "Site unavailable", "paused": "Paused",
 }
 PER_PAGE_OPTIONS = (120, 180, 240)
 DEFAULT_PER_PAGE = PER_PAGE_OPTIONS[0]
@@ -43,9 +44,20 @@ app.add_template_filter(db.local_time, "local_time")
 app.add_template_filter(db.local_log, "local_log")
 
 
+def state_of(run):
+    """The status to show for a run: "paused" while a running run is paused."""
+    try:
+        if run["status"] == "running" and run["paused"]:
+            return "paused"
+    except (KeyError, IndexError):
+        pass
+    return run["status"]
+
+
 @app.context_processor
 def inject():
     return {
+        "state_of": state_of,
         "STATUS_LABELS": STATUS_LABELS,
         "SECTION_LABELS": SECTION_LABELS,
         "SECTION_SHORT": SECTION_SHORT,
@@ -159,6 +171,9 @@ def provider_detail(key):
                 for k in ("headless", "capture_menu", "capture_banners"):
                     db.set_setting(conn, pid, k, _checked(k))
                 db.set_setting(conn, pid, "browser_channel", request.form.get("browser_channel", ""))
+                if getattr(get_provider(key), "product_export", False):
+                    db.set_setting(conn, pid, "export_products", _checked("export_products"))
+                    db.set_setting(conn, pid, "export_campaign", request.form.get("export_campaign", "").strip()[:300])
                 days = request.form.get("retention_days", "0").strip()
                 db.set_setting(conn, pid, "retention_days", days if days.isdigit() else "0")
                 flash("Settings saved.", "ok")
@@ -190,6 +205,7 @@ def provider_detail(key):
     return render_template("provider.html", browsers_default_now=default_browsers, browsers_min=db.BROWSERS_MIN,
                            browsers_max=db.BROWSERS_MAX, provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
+                           product_export=getattr(impl, "product_export", False),
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
                            sections=impl.sections or ALL_SECTIONS, section_labels=SECTION_LABELS)
@@ -411,9 +427,13 @@ def run_detail(run_id):
             select_cols="s.*",
             order_sql="s.seq ASC",
         )
+    has_products_csv = bool(run["folder"]) and os.path.isfile(
+        os.path.join(db.SCREENSHOT_DIR, *run["folder"].split("/"), "products.csv"))
     return render_template(
         "run.html",
+        has_products_csv=has_products_csv,
         run=run,
+        progress=progress.view(run["progress"]) if run["status"] in ("queued", "running") else None,
         options=json.loads(run["options"] or "{}"),
         selected_section=section,
         search_query=q,
@@ -456,6 +476,9 @@ def retry_step(run_id):
         options = {"sections": ["urls"], "pages": [row["name"]], "steps": _STEP_FOR_SECTION[section]}
     elif row and section == "urls":
         options = {"sections": ["urls"], "pages": [row["name"]]}
+    elif not row and section == "urls" and "/products/" in (shot["url"] or ""):
+        # a product page the run found by itself inside a collection: it is not in the URL list
+        options = {"sections": ["urls"], "only_urls": [shot["url"]]}
     elif section in ALL_SECTIONS and section != "urls":
         options = {"sections": [section]}
     else:
@@ -483,10 +506,44 @@ def run_status(run_id):
         # numbers change while several browsers work: send them all so the page can re-sort
         seqs = {r["id"]: r["seq"] for r in conn.execute(
             "SELECT id, seq FROM screenshots WHERE run_id=? AND filename != ''", (run_id,))}
-    return jsonify(status=run["status"], status_label=STATUS_LABELS.get(run["status"], run["status"]),
+    state = state_of(run)
+    return jsonify(status=state, status_label=STATUS_LABELS.get(state, state), paused=state == "paused",
                    screenshot_count=run["screenshot_count"], error_count=run["error_count"],
                    log=db.local_log(run["log"]), shots=[dict(s) for s in shots], seqs=seqs,
+                   progress=progress.view(run["progress"]),
                    finished=run["status"] not in ("queued", "running"))
+
+
+@app.route("/runs/<int:run_id>/products.csv")
+def run_products_csv(run_id):
+    with db.get_db() as conn:
+        run = conn.execute("SELECT r.folder, p.key FROM runs r JOIN providers p ON p.id=r.provider_id "
+                           "WHERE r.id=?", (run_id,)).fetchone()
+    if not run or not run["folder"]:
+        abort(404)
+    folder = os.path.join(db.SCREENSHOT_DIR, *run["folder"].split("/"))
+    if not os.path.isfile(os.path.join(folder, "products.csv")):
+        abort(404)
+    return send_from_directory(folder, "products.csv", as_attachment=True,
+                               download_name=f"{run['key']}-products-run-{run_id}.csv")
+
+
+@app.route("/runs/<int:run_id>/pause", methods=["POST"])
+def run_pause(run_id):
+    if runner.set_paused(run_id, True):
+        flash("Paused: each browser stops after its current step.", "ok")
+    else:
+        flash("That run is not active in this app session.", "error")
+    return redirect(url_for("run_detail", run_id=run_id))
+
+
+@app.route("/runs/<int:run_id>/resume", methods=["POST"])
+def run_resume(run_id):
+    if runner.set_paused(run_id, False):
+        flash("Resumed.", "ok")
+    else:
+        flash("That run is not active in this app session.", "error")
+    return redirect(url_for("run_detail", run_id=run_id))
 
 
 @app.route("/runs/<int:run_id>/cancel", methods=["POST"])

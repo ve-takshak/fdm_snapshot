@@ -39,7 +39,7 @@
     <div class="stat-label">Last Run</div>
     <div class="stat-value">
       {% if runs %}
-        <a class="badge {{ runs[0].status }}" href="{{ url_for('run_detail', run_id=runs[0].id) }}">#{{ runs[0].id }} &middot; {{ STATUS_LABELS.get(runs[0].status, runs[0].status) }}</a>
+        <a class="badge {{ state_of(runs[0]) }}" href="{{ url_for('run_detail', run_id=runs[0].id) }}">#{{ runs[0].id }} &middot; {{ STATUS_LABELS.get(state_of(runs[0]), state_of(runs[0])) }}</a>
       {% else %}
         <span class="muted">Never</span>
       {% endif %}
@@ -133,7 +133,7 @@
           <tr>
             <td><a href="{{ url_for('run_detail', run_id=r.id) }}">#{{ r.id }}</a>{% if r.name %} {{ r.name }}{% endif %}</td>
             <td>{{ r.started_at|local_time }}</td>
-            <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+            <td><span class="badge {{ state_of(r) }}">{{ STATUS_LABELS.get(state_of(r), state_of(r)) }}</span></td>
             <td>{{ r.screenshot_count }}</td>
             <td>{% if r.error_count %}<span class="badge err-count">{{ r.error_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
             <td class="mono">screenshots/{{ r.folder }}</td>
@@ -279,7 +279,13 @@
         <label><input type="checkbox" name="capture_banners" {{ 'checked' if s.capture_banners == '1' }}> Capture sliding banners</label>
         <label><input type="checkbox" name="capture_menu" {{ 'checked' if s.capture_menu == '1' }}> Capture menus</label>
         {% endif %}
+        {% if product_export %}
+        <label><input type="checkbox" name="export_products" {{ 'checked' if s.export_products == '1' }}> Export product details to a CSV file (one row for every product page visited; download it from the run)</label>
+        {% endif %}
       </div>
+      {% if product_export %}
+      <label>Text in front of the Promotion column of that CSV <input name="export_campaign" maxlength="300" value="{{ s.export_campaign }}" placeholder="e.g. Secret Santa Promotion - Unwrap a discount or Gift"></label>
+      {% endif %}
       <div class="grid2">
         <label>Browser
           <select name="browser_channel">

@@ -107,6 +107,285 @@ class BasicsTest(unittest.TestCase):
             conn.commit()
             conn.close()
 
+    def test_tapo_is_a_separate_provider(self):
+        from providers import get_provider
+        page = self.client.get("/provider/tapo").get_data(as_text=True)
+        self.assertIn("https://uk.store.tapo.com/pages/offers", page)
+        self.assertEqual(list(db.page_types("tapo")), ["standard", "collection", "collection_products"])
+        urls = [{"name": "Homepage", "url": "https://uk.store.tapo.com/", "page_type": "standard"},
+                {"name": "Offers", "url": "https://uk.store.tapo.com/pages/offers", "page_type": "standard"}]
+        self.assertEqual(len(get_provider("tapo").jobs(urls, {})), 2)
+        self.assertEqual(len(get_provider("tapo").jobs(urls, {"pages": ["offers"]})), 1)
+
+    def test_very_long_page_is_captured_in_slices(self):
+        import tempfile
+        from PIL import Image
+        from providers.base import CaptureContext
+
+        class Page:
+            url = "https://x/p"
+            clips = []
+
+            def evaluate(self, js):
+                return [100, 20000]
+
+            def screenshot(self, full_page=True, clip=None, timeout=0, path=None):
+                self.clips.append((clip["y"], clip["height"]))
+                out = io.BytesIO()
+                Image.new("RGB", (100, clip["height"]), (len(self.clips) * 80, 0, 0)).save(out, "PNG")
+                return out.getvalue()
+
+        ctx = CaptureContext(Page(), tempfile.mkdtemp(), lambda *a: None, lambda *a: None, lambda: False, {})
+        path = os.path.join(ctx.out_dir, "long.png")
+        ctx._stitched_screenshot(path)
+        self.assertEqual(Page.clips, [(0, 8000), (8000, 8000), (16000, 4000)])
+        with Image.open(path) as im:
+            self.assertEqual(im.size, (100, 20000))
+            self.assertEqual([im.getpixel((0, y))[0] for y in (0, 8000, 19999)], [80, 160, 240])
+
+    def test_frames_from_other_sites_are_pasted_into_the_picture(self):
+        import tempfile
+        from PIL import Image
+        from providers.base import CaptureContext
+
+        class Page:
+            y = 0
+
+            def evaluate(self, js):
+                if "iframe" in js:
+                    return [[0, 500, 100, 1500]]        # one frame, 1500 tall, 500 down a 2400 page
+                if "scrollTo(0, 0)" != js:
+                    self.y = min(int(js.split(",")[1].split(")")[0]), 2400 - 900)   # cannot scroll past the end
+
+                return self.y
+
+            def wait_for_timeout(self, ms):
+                pass
+
+            def screenshot(self, timeout=0):
+                seen = Image.new("RGB", (100, 900))
+                seen.putdata([(0, (self.y + row) % 251, 0) for row in range(900) for _ in range(100)])
+                out = io.BytesIO()
+                seen.save(out, "PNG")
+                return out.getvalue()
+
+        ctx = CaptureContext(Page(), tempfile.mkdtemp(), lambda *a: None, lambda *a: None, lambda: False, {})
+        path = os.path.join(ctx.out_dir, "page.png")
+        Image.new("RGB", (100, 2400), "white").save(path)
+        ctx._paste_frames(path)
+        with Image.open(path) as im:
+            for row in (500, 1399, 1400, 1999):        # every row of the frame shows that part of the page
+                self.assertEqual(im.getpixel((50, row)), (0, row % 251, 0))
+            self.assertEqual(im.getpixel((50, 499)), (255, 255, 255))
+            self.assertEqual(im.getpixel((50, 2000)), (255, 255, 255))
+
+    def test_long_page_slicing_survives_a_page_that_is_shorter_than_measured(self):
+        import tempfile
+        from PIL import Image
+        from playwright.sync_api import Error as PWError
+        from providers.base import CaptureContext
+
+        class Page:
+            url = "https://x/p"
+
+            measured = [[100, 20000]]                        # measured 20000 at first; later only 17000
+
+            def evaluate(self, js):
+                return self.measured.pop(0) if len(self.measured) > 1 else self.measured[0]
+
+            def __init__(self):
+                self.measured = [[100, 20000], [100, 17000]]
+
+            def screenshot(self, full_page=True, clip=None, timeout=0):
+                if clip["y"] + clip["height"] > 17300:
+                    raise PWError("Clipped area is either empty or outside the resulting image")
+                out = io.BytesIO()
+                Image.new("RGB", (100, clip["height"]), (10, 20, 30)).save(out, "PNG")
+                return out.getvalue()
+
+        ctx = CaptureContext(Page(), tempfile.mkdtemp(), lambda *a: None, lambda *a: None, lambda: False, {})
+        path = os.path.join(ctx.out_dir, "p.png")
+        ctx._stitched_screenshot(path)
+        with Image.open(path) as im:
+            self.assertEqual(im.size[0], 100)
+            self.assertEqual(im.size[1], 17000)                                   # cut to the page's real end
+            self.assertEqual(im.getpixel((50, im.size[1] - 1)), (10, 20, 30))      # no blank strip at the end
+
+    def test_cancelling_is_not_recorded_as_an_error(self):
+        import tempfile
+        from providers.base import CaptureContext, RunCancelled
+        saved = []
+        ctx = CaptureContext(None, tempfile.mkdtemp(), lambda *a: None, lambda *a: saved.append(a), lambda: True, {})
+        with self.assertRaises(RunCancelled):
+            ctx.record_error("page", "urls", RunCancelled(), url="https://x")
+        self.assertEqual((saved, ctx.error_count), ([], 0))
+
+    def test_a_paused_run_waits_and_carries_on(self):
+        import tempfile, threading, time
+        import progress, runner
+        from providers.base import CaptureContext, RunCancelled
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date) "
+                               "VALUES (?,?,?,?,?)", (pid, db.utcnow(), "running", "d/x", "d")).lastrowid
+        runner._new_controls(rid)
+        cancelled = runner._cancel_flags[rid]
+        ctx = CaptureContext(None, tempfile.mkdtemp(), lambda *a: None, lambda *a: None, cancelled.is_set, {},
+                             gate=runner._gates[rid])
+        self.assertTrue(runner.set_paused(rid, True))
+        self.assertIn("Paused", self.client.get(f"/runs/{rid}").get_data(as_text=True))
+        self.assertTrue(self.client.get(f"/runs/{rid}/status.json").get_json()["paused"])
+        passed = []
+        step = threading.Thread(target=lambda: (ctx.check_cancel(), passed.append(1)))
+        step.start()
+        time.sleep(1.2)
+        self.assertEqual(passed, [])                       # held at the pause
+        runner.set_paused(rid, False)
+        step.join(3)
+        self.assertEqual(passed, [1])                      # carried on
+        self.assertFalse(self.client.get(f"/runs/{rid}/status.json").get_json()["paused"])
+        runner.set_paused(rid, True)                       # cancelling a paused run stops it, too
+        errors = []
+
+        def paused_step():
+            try:
+                ctx.check_cancel()
+            except RunCancelled:
+                errors.append("stopped")
+        step = threading.Thread(target=paused_step)
+        step.start()
+        runner.cancel_run(rid)
+        step.join(3)
+        self.assertEqual(errors, ["stopped"])
+        # the time spent paused is not counted in the time left
+        state = progress.Progress([lambda c: 0] * 2, clock=lambda: 0)
+        state.done.add(0)
+        state.clock = lambda: 600
+        state.pause()
+        state.clock = lambda: 5600
+        self.assertTrue(progress.view(state.to_json(), clock=lambda: 5600)["paused"])
+        state.resume()
+        shown = progress.view(state.to_json(), clock=lambda: 5700)
+        self.assertEqual(shown["time"], "running 12 min \u00b7 about 12 min left")   # 600 s before + 100 s after = 700 s
+        with db.get_db() as conn:
+            conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+        for table in (runner._cancel_flags, runner._gates):
+            table.pop(rid, None)
+
+    def test_retrying_a_product_page_that_is_not_in_the_url_list(self):
+        from providers.tapo import TapoProvider
+        url = "https://uk.store.tapo.com/products/tapo-c660-bundle"
+        parts = TapoProvider().jobs([], {"sections": ["urls"], "only_urls": [url]})
+        self.assertEqual(len(parts), 1)
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date) "
+                               "VALUES (?,?,?,?,?)", (pid, db.utcnow(), "partial", "d/y", "d")).lastrowid
+            sid = conn.execute("INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                               "VALUES (?,?,?,?,?,?,?,?)", (rid, 1, "", "product tapo-c660-bundle", "urls", url, 1,
+                                                            db.utcnow())).lastrowid
+        import runner
+        seen = {}
+        real = runner.resume_run
+        runner.resume_run = lambda run_id, options, drop_shot_id=None: seen.update(options=options)
+        try:
+            self.client.post(f"/runs/{rid}/retry", data={"shot_id": sid})
+        finally:
+            runner.resume_run = real
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+        self.assertEqual(seen["options"], {"sections": ["urls"], "only_urls": [url]})
+
+    def test_run_progress_and_time_left(self):
+        import progress
+        from providers.tapo import TapoProvider
+        urls = [{"name": "Info", "url": "https://x/pages/a", "page_type": "standard"},
+                {"name": "Outdoor", "url": "https://x/collections/b", "page_type": "collection_products"}]
+        parts = TapoProvider().jobs(urls, {})
+        self.assertEqual([p.weight for p in parts], [1, 50])
+        state = progress.Progress(parts, clock=lambda: 1000)
+        state.finish(0)
+        state.step(1, 25, 50, "b: product 26 of 50")
+        shown = progress.view(state.to_json(), clock=lambda: 1000 + 600)
+        self.assertEqual(shown["percent"], 50)
+        self.assertEqual(shown["text"], "1 of 2 pages done \u00b7 b: product 26 of 50")
+        self.assertEqual(shown["time"], "running 10 min \u00b7 about 10 min left")
+        self.assertIsNone(progress.view(""))
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date, progress) "
+                               "VALUES (?,?,?,?,?,?)", (pid, db.utcnow(), "running", "d/tapo-run9", "d",
+                                                        state.to_json())).lastrowid
+        page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+        self.assertIn('id="progress-fill"', page)
+        self.assertEqual(self.client.get(f"/runs/{rid}/status.json").get_json()["progress"]["percent"], 50)
+        with db.get_db() as conn:
+            conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
+    def test_tapo_product_export(self):
+        import csv, io, tempfile
+        from datetime import datetime
+        from providers.tapo import export
+        feed = {"title": "Tapo D235 Tapo Video Doorbell Camera", "type": "Smart Camera",
+                "tags": ["Smart Video Doorbell", "tapo"],
+                "variants": [{"sku": "Tapo D235", "price": 7999, "compare_at_price": 11999, "available": True}]}
+        dom = {"title": "Tapo D235 Wired or Battery Video Doorbell + Chime Included", "save": "33",
+               "earn": "Earn 399 Points with Tapo Rewards. Redeem for savings on your next order!",
+               "highlights": ["210-Day Battery or Wired: 10000mAh battery.", "2K 5MP Clarity: finer details."]}
+        row = export.build_row(feed, dom, "https://x/collections/smart-video-doorbells",
+                               "Secret Santa Promotion - Unwrap a discount or Gift", datetime(2026, 12, 8))
+        self.assertEqual(row["Date"], "08/12/2026")
+        self.assertEqual((row["Provider"], row["Manufacturer"]), ("TP-Link", "Tapo"))
+        self.assertEqual(row["Product Name"], "Tapo D235 Wired or Battery Video Doorbell + Chime Included")
+        self.assertEqual((row["Model Name (SKU)"], row["Product Category"]), ("Tapo D235", "Video Doorbell"))
+        self.assertEqual((row["Promotional Price"], row["Standard Price"]), ("\u00a379.99", "\u00a3119.99"))
+        self.assertEqual(row["Promotion"], "Secret Santa Promotion - Unwrap a discount or Gift || Save 33% || "
+                                           "Earn 399 Points with Tapo Rewards. Redeem for savings on your next order!")
+        # no discount: both prices the same, no "Save"
+        flat = dict(feed, variants=[{"sku": "C720", "price": 13999, "compare_at_price": None, "available": True}])
+        row2 = export.build_row(flat, {"title": "Tapo C720 Floodlight"}, "https://x/collections/outdoor-security-camera", "Camp")
+        self.assertEqual((row2["Promotional Price"], row2["Standard Price"], row2["Promotion"]),
+                         ("\u00a3139.99", "\u00a3139.99", "Camp"))
+        # out of stock
+        gone = dict(feed, variants=[{"sku": "X", "price": 100, "available": False}])
+        row3 = export.build_row(gone, {"title": "Gone"}, "", "Camp")
+        self.assertEqual((row3["Promotional Price"], row3["Standard Price"], row3["Promotion"]),
+                         ("Out of stock", "Out of stock", "-"))
+        # categories
+        crumbs = ["Home /", "All Tapo Products", "/ Security Cameras", "/ Indoor Security Cameras"]
+        self.assertEqual(export.build_row({}, {"breadcrumb": crumbs})["Product Category"], "Indoor Security Cameras")
+        self.assertEqual(export.breadcrumb_category(["Home /", "All Tapo Products"]), "")
+        self.assertEqual(export.category_for("Tapo C246D Indoor/Outdoor Dual Lens Camera", [], "", ""), "Indoor/Outdoor Camera")
+        self.assertEqual(export.category_for("Tapo C500 Security Camera", [], "Smart Camera", "https://x/collections/outdoor-security-camera"), "Outdoor Camera")
+        self.assertEqual(export.category_for("Tapo C200 Security Camera", [], "", "https://x/collections/indoor-security-cameras"), "Indoor Camera")
+        self.assertEqual(export.category_for("Smart Motion Sensor, Tapo T100", [], "", ""), "Motion Sensor")
+        # the file: header once, a product only once, readable as UTF-8 with the pound sign
+        folder = tempfile.mkdtemp()
+        self.assertTrue(export.write_row(folder, row))
+        self.assertFalse(export.write_row(folder, row))
+        self.assertTrue(export.write_row(folder, row2))
+        with open(folder + "/products.csv", newline="", encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([r["Model Name (SKU)"] for r in rows], ["Tapo D235", "C720"])
+        self.assertEqual(list(rows[0]), export.COLUMNS)
+        self.assertEqual(rows[0]["Standard Price"], "\u00a3119.99")
+
+    def test_export_setting_and_download(self):
+        page = self.client.get("/provider/tapo").get_data(as_text=True)
+        self.assertIn('name="export_products"', page)
+        self.assertIn('name="export_campaign"', page)
+        self.assertNotIn('name="export_products"', self.client.get("/provider/tesco").get_data(as_text=True))
+        self.assertNotIn('name="export_products"', self.client.get("/provider/vodafone").get_data(as_text=True))
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            self.assertEqual(db.get_settings(conn, pid)["export_products"], "1")
+        self.client.post("/provider/tapo", data={"action": "save_settings", "name": "Tapo", "base_url": "https://uk.store.tapo.com/",
+                                                 "export_campaign": "Hello", "retention_days": "0"})
+        with db.get_db() as conn:
+            s = db.get_settings(conn, pid)
+        self.assertEqual((s["export_products"], s["export_campaign"]), ("0", "Hello"))
+        self.assertEqual(self.client.get("/runs/999999/products.csv").status_code, 404)
+
     def test_runs_split_into_one_part_per_page(self):
         from providers import get_provider
         urls = [{"name": "A", "url": "https://x/a", "page_type": "standard"},

@@ -10,22 +10,32 @@ from datetime import timedelta
 from playwright.sync_api import sync_playwright
 
 import db
+from progress import Progress
 from providers import get_provider
 from providers.base import CaptureContext, RunCancelled, SiteUnavailable
 
 _cancel_flags = {}
+_gates = {}          # run id -> Event, set while the run is going, cleared while it is paused
+_pause_hooks = {}    # run id -> function(paused) that keeps the progress figures right
 _threads = {}
 _start_lock = threading.Lock()
 
 
-def _pick_folder(provider_key, run_date):
-    """screenshots/<date>/<provider>, then <provider>-run2, -run3 for more runs that day."""
+def _pick_folder(provider_key, run_date, run_id):
+    """screenshots/<date>/<provider>-run<run id>. A folder already there (e.g. from an older database) is left
+    alone and a suffix is added."""
     day_dir = os.path.join(db.SCREENSHOT_DIR, run_date)
-    name, n = provider_key, 1
+    name, n = f"{provider_key}-run{run_id}", 1
     while os.path.exists(os.path.join(day_dir, name)):
         n += 1
-        name = f"{provider_key}-run{n}"
+        name = f"{provider_key}-run{run_id}-{n}"
     return f"{run_date}/{name}"
+
+
+def _new_controls(run_id):
+    _cancel_flags[run_id] = threading.Event()
+    _gates[run_id] = threading.Event()
+    _gates[run_id].set()
 
 
 def start_run(provider_id, options=None, name=""):
@@ -38,15 +48,15 @@ def start_run(provider_id, options=None, name=""):
         if active:
             raise RuntimeError(f"{p['name']} already has a run in progress (#{active['id']}).")
         run_date = db.local_now().strftime("%Y-%m-%d")
-        folder = _pick_folder(p["key"], run_date)
         cur = conn.execute(
             "INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid, name) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (provider_id, db.utcnow(), "queued", folder, json.dumps(options), run_date, os.getpid(),
+            (provider_id, db.utcnow(), "queued", "", json.dumps(options), run_date, os.getpid(),
              db.clean_run_name(name)),
         )
         run_id = cur.lastrowid
-    _cancel_flags[run_id] = threading.Event()
+        conn.execute("UPDATE runs SET folder=? WHERE id=?", (_pick_folder(p["key"], run_date, run_id), run_id))
+    _new_controls(run_id)
     t = threading.Thread(target=_execute, args=(run_id,), daemon=True, name=f"run-{run_id}")
     _threads[run_id] = t
     t.start()
@@ -82,7 +92,7 @@ def resume_run(run_id, options, drop_shot_id=None):
             "UPDATE runs SET status='queued', finished_at=NULL, pid=?, log = log || ? WHERE id=?",
             (os.getpid(), f"[{db.utcnow()}] [INFO] --- Retrying inside this run ({what}) ---\n", run_id),
         )
-    _cancel_flags[run_id] = threading.Event()
+    _new_controls(run_id)
     t = threading.Thread(target=_execute, args=(run_id, options, True), daemon=True, name=f"run-{run_id}")
     _threads[run_id] = t
     t.start()
@@ -103,6 +113,28 @@ def cancel_run(run_id):
     return False
 
 
+def set_paused(run_id, paused):
+    """Pause or resume a run of this app session. The browsers stop (or carry on) at their next step."""
+    gate = _gates.get(run_id)
+    if gate is None or _cancel_flags[run_id].is_set():
+        return False
+    if paused == (not gate.is_set()):
+        return True      # already so
+    with db.get_db() as conn:
+        conn.execute("UPDATE runs SET paused=?, log = log || ? WHERE id=?",
+                     (int(paused), f"[{db.utcnow()}] [INFO] "
+                      f"{'Paused by user: the browsers stop after their current step' if paused else 'Resumed by user'}\n",
+                      run_id))
+    hook = _pause_hooks.get(run_id)
+    if hook:
+        hook(paused)
+    if paused:
+        gate.clear()
+    else:
+        gate.set()
+    return True
+
+
 def _execute(run_id, override_options=None, resume=False):
     conn = db.connect()
 
@@ -121,7 +153,7 @@ def _execute(run_id, override_options=None, resume=False):
     def finish(status):
         shots, errors = db_counts()
         conn.execute(
-            "UPDATE runs SET status=?, finished_at=?, screenshot_count=?, error_count=? WHERE id=?",
+            "UPDATE runs SET status=?, finished_at=?, screenshot_count=?, error_count=?, paused=0 WHERE id=?",
             (status, db.utcnow(), shots, errors, run_id),
         )
         conn.commit()
@@ -144,7 +176,9 @@ def _execute(run_id, override_options=None, resume=False):
             first_seq = conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM screenshots WHERE run_id=?", (run_id,)).fetchone()[0]
 
-        part_count = len(get_provider(prov["key"]).jobs(urls, options))
+        all_parts = get_provider(prov["key"]).jobs(urls, options)
+        part_count = len(all_parts)
+        progress = Progress(all_parts)
         browsers = db.clean_browser_count(options.get("browsers") or db.get_browser_count(conn))
         browsers = max(1, min(browsers, part_count))  # never more browsers than there are pages
 
@@ -159,6 +193,25 @@ def _execute(run_id, override_options=None, resume=False):
         failures = []
         taken = []                            # (part, screenshot id, only_once key)
         cancelled = _cancel_flags[run_id]
+        gate = _gates[run_id]
+
+        def save_progress(c, change=None, *args):
+            with lock:
+                if change:
+                    change(*args)
+                c.execute("UPDATE runs SET progress=? WHERE id=?", (progress.to_json(), run_id))
+                c.commit()
+
+        save_progress(conn)
+
+        def on_pause(paused):
+            c = db.connect()
+            try:
+                save_progress(c, progress.pause if paused else progress.resume)
+            finally:
+                c.close()
+
+        _pause_hooks[run_id] = on_pause
 
         def browse(number):
             """One browser: takes the next waiting part until there are none left."""
@@ -192,8 +245,9 @@ def _execute(run_id, override_options=None, resume=False):
                             viewport={"width": 1440, "height": 900}, locale="en-GB", timezone_id="Europe/London",
                             **provider.context_options)
                         ctx = CaptureContext(bctx.new_page(), out_dir, say, record_shot,
-                                             lambda: cancelled.is_set() or abort.is_set(), settings, counter)
+                                             lambda: cancelled.is_set() or abort.is_set(), settings, counter, gate)
                         ctx.seq = first_seq
+                        ctx.report = lambda *step: save_progress(own, progress.step, *step)
                         # Quick availability check so a dead site is reported as such, not as 20 errors.
                         ctx.check_site_available(prov["base_url"])
                         warm_up = number > 1
@@ -207,6 +261,7 @@ def _execute(run_id, override_options=None, resume=False):
                                 warm_up = False
                             ctx.job = i
                             parts[i](ctx)
+                            save_progress(own, progress.finish, i)
                         if cancelled.is_set():
                             raise RunCancelled()
                     finally:
@@ -256,6 +311,8 @@ def _execute(run_id, override_options=None, resume=False):
     finally:
         conn.close()
         _cancel_flags.pop(run_id, None)
+        _gates.pop(run_id, None)
+        _pause_hooks.pop(run_id, None)
 
 
 def _accept_cookies(ctx, provider, base_url):

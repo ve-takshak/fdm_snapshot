@@ -27,8 +27,16 @@
     {% if all_count %}
     <a class="btn-link" href="{{ url_for('run_download', run_id=run.id) }}">Download ZIP</a>
     {% endif %}
+    {% if has_products_csv %}
+    <a class="btn-link" href="{{ url_for('run_products_csv', run_id=run.id) }}">Download products CSV</a>
+    {% endif %}
     <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
     {% if run.status in ('queued', 'running') %}
+    {% if run.paused %}
+    <form method="post" action="{{ url_for('run_resume', run_id=run.id) }}" style="display:inline"><button class="primary">Resume run</button></form>
+    {% else %}
+    <form method="post" action="{{ url_for('run_pause', run_id=run.id) }}" style="display:inline"><button>Pause run</button></form>
+    {% endif %}
     <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" id="cancel-form" style="display:inline"><button class="danger">Cancel run</button></form>
     {% else %}
     <form method="post" action="{{ url_for('run_delete', run_id=run.id) }}" style="display:inline">
@@ -61,28 +69,25 @@
 </section>
 {% endif %}
 
-<div class="stats-grid">
-  <div class="stat-card">
-    <div class="stat-label">Status</div>
-    <div class="stat-value"><span id="badge" class="badge {{ run.status }}">{{ STATUS_LABELS.get(run.status, run.status) }}</span></div>
-    <div class="stat-sub">Capture state</div>
+<section class="run-strip">
+  <div class="run-strip-row">
+    <span id="badge" class="badge {{ state_of(run) }}">{{ STATUS_LABELS.get(state_of(run), state_of(run)) }}</span>
+    <span><b id="count">{{ run.screenshot_count }}</b> screenshots</span>
+    <span><b id="errors">{{ run.error_count }}</b> errors</span>
+    {% if run.status in ('queued', 'running') %}
+    <span class="run-strip-time muted" id="progress-time">{{ progress.time if progress }}</span>
+    {% endif %}
   </div>
-  <div class="stat-card">
-    <div class="stat-label">Screenshots</div>
-    <div class="stat-value" id="count">{{ run.screenshot_count }}</div>
-    <div class="stat-sub">Saved images</div>
+  {% if run.status in ('queued', 'running') %}
+  <div id="progress" {% if not progress %}hidden{% endif %}>
+    <div class="run-bar-row">
+      <div class="run-bar"><div class="run-bar-fill" id="progress-fill" style="width:{{ progress.percent if progress else 0 }}%"></div></div>
+      <b id="progress-percent">{{ progress.percent if progress else 0 }}%</b>
+    </div>
+    <div class="muted run-strip-detail" id="progress-text">{{ progress.text if progress }}</div>
   </div>
-  <div class="stat-card">
-    <div class="stat-label">Errors</div>
-    <div class="stat-value" id="errors">{{ run.error_count }}</div>
-    <div class="stat-sub">Failed steps</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Folder</div>
-    <div class="stat-value mono" style="font-size:14px;word-break:break-all">screenshots/{{ run.folder }}</div>
-    <div class="stat-sub">Local output path</div>
-  </div>
-</div>
+  {% endif %}
+</section>
 
 <div class="tabs" role="tablist" id="run-tabs">
   <button type="button" class="tab-btn active" role="tab" data-tab="screenshots">Screenshots <span class="tab-count" id="tab-shot-count">{{ all_count }}</span></button>
@@ -264,6 +269,15 @@
       document.getElementById('count').textContent = d.screenshot_count;
       document.getElementById('errors').textContent = d.error_count;
       document.getElementById('log').textContent = d.log;
+      // paused or resumed from another tab: show the right buttons
+      if (d.paused !== {{ 'true' if run.paused else 'false' }} && !d.finished) { window.location.reload(); return; }
+      if (d.progress && document.getElementById('progress')) {
+        document.getElementById('progress').hidden = false;
+        document.getElementById('progress-fill').style.width = d.progress.percent + '%';
+        document.getElementById('progress-percent').textContent = d.progress.percent + '%';
+        document.getElementById('progress-text').textContent = d.progress.text;
+        document.getElementById('progress-time').textContent = d.progress.time;
+      }
 
       d.shots.forEach(function (s) {
         last = s.id;

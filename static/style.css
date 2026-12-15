@@ -81,6 +81,16 @@ a { color: #0a5ab4; }
 .pagehead-sub { color: #64748b; font-size: 13px; margin-top: 2px; }
 .pagehead-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
+/* run page: status and numbers in one line, progress under it */
+.run-strip { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 16px; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
+.run-strip-row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.run-strip-row b { font-size: 16px; }
+.run-strip-time { margin-left: auto; }
+.run-bar-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.run-bar { flex: 1; height: 8px; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+.run-bar-fill { height: 100%; background: #0b5cb3; transition: width .4s; }
+.run-strip-detail { font-size: 12px; margin-top: 4px; }
+
 /* KPI stats cards */
 .stats-grid {
   display: grid;
@@ -311,7 +321,7 @@ th label.inline { font-size: inherit; font-weight: inherit; color: inherit; disp
 }
 .badge.done { background: #dcfce7; color: #166534; }
 .badge.running, .badge.queued { background: #dbeafe; color: #1d4ed8; }
-.badge.partial { background: #fef3c7; color: #92400e; }
+.badge.partial, .badge.paused { background: #fef3c7; color: #92400e; }
 .badge.failed, .badge.site_unavailable { background: #fee2e2; color: #b91c1c; }
 .badge.err-count { background: #fee2e2; color: #b91c1c; }
 a.badge { text-decoration: none; }

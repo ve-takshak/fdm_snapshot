@@ -3,8 +3,8 @@
 A local tool that opens a provider's website in a real browser (Playwright) and saves screenshots of its pages.
 Python + Flask + SQLite. Runs are always started by hand; nothing is scheduled.
 
-Screenshots are saved as `screenshots/<date>/<provider>/<number>_<section>_<name>.png`
-(a second run on the same day goes to `<provider>-run2`, and so on).
+Screenshots are saved as `screenshots/<date>/<provider>-run<run id>/<number>_<section>_<name>.png`
+
 
 ## Providers
 
@@ -221,3 +221,13 @@ Vodafone uses the installed Google Chrome. Retry redoes the whole page that had 
 .venv\Scripts\python cli.py run vodafone
 .venv\Scripts\python cli.py run vodafone --pages "iPhone 17"
 ```
+
+## Tapo
+
+Provider `tapo` (https://uk.store.tapo.com/), code in `providers/tapo/`. One URL is one part, so several browsers work.
+
+- **Homepage** (`/`): every collapsible section opened, full page, one screenshot of the offers pop-up (opened with the "Secret Santa" tab on the left, or as it opens by itself; on every other page it is only closed), one screenshot per slide of every slider, and every main-menu item hovered (plus each tab inside a menu).
+- **Any other page**: every collapsible section opened, then the full page (one full page for each tab, if the page has tabs, as on Offers).
+- **Collection page** (`/collections/...`): everything opened, page 1 whole (footer too), then every following page (`?page=2`, `3`, ... by the page links) only down to the end of the product listing and its page counter (the sections below are the same on every page).
+- **Collection + products**: the same collection capture, then every product found on all the pages of the collection (opened, full page each).
+- Only these page types exist for now; more are added as their capture steps are decided.

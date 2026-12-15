@@ -86,6 +86,8 @@ DEFAULT_SETTINGS = {
     "capture_banners": "1",
     "browser_channel": "",      # "", "chrome" or "msedge"
     "retention_days": "0",      # 0 = keep everything
+    "export_products": "0",     # providers with product pages: also write the product details to a CSV
+    "export_campaign": "",      # text put in front of the Promotion column of that CSV
 }
 
 # How many browsers one run uses at the same time (Settings page).
@@ -98,8 +100,14 @@ PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SI
 EE_PAGE_TYPES = {"standard": "Standard", "product": "Product page", "sim_only": "SIM only", "list": "Product list"}
 
 
+TAPO_PAGE_TYPES = {"standard": "Standard", "collection": "Collection page",
+                   "collection_products": "Collection + products"}  # more are added as the capture steps for them are decided
+
+
 def page_types(provider_key):
     # Vodafone has the same four types as EE
+    if provider_key == "tapo":
+        return TAPO_PAGE_TYPES
     return EE_PAGE_TYPES if provider_key in ("ee", "vodafone") else PAGE_TYPES
 
 
@@ -237,6 +245,40 @@ PROVIDER_SEEDS = [
                  "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/samsung", "list"),
                 ("Galaxy S26",
                  "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/samsung/galaxy-s26", "product"),
+            ],
+        },
+    },
+    {
+        "key": "tapo",
+        "name": "Tapo",
+        "base_url": "https://uk.store.tapo.com/",
+        "settings": {"browser_channel": "chrome", "export_products": "1",
+                     "export_campaign": "Secret Santa Promotion - Unwrap a discount or Gift"},
+        "groups": {
+            "General": [
+                ("Homepage", "https://uk.store.tapo.com/", "standard"),
+                ("Offers", "https://uk.store.tapo.com/pages/offers", "standard"),
+            ],
+            "Collections": [
+                ("Security cameras", "https://uk.store.tapo.com/collections/security-cameras", "collection"),
+                ("New in", "https://uk.store.tapo.com/collections/new-comers", "collection"),
+                ("Outdoor security cameras", "https://uk.store.tapo.com/collections/outdoor-security-camera",
+                 "collection_products"),
+                ("Indoor security cameras", "https://uk.store.tapo.com/collections/indoor-security-cameras",
+                 "collection_products"),
+                ("Pan tilt zoom security cameras",
+                 "https://uk.store.tapo.com/collections/pan-tilt-zoom-security-cameras", "collection_products"),
+                ("Smart video doorbells", "https://uk.store.tapo.com/collections/smart-video-doorbells",
+                 "collection_products"),
+            ],
+            "Rewards & info pages": [
+                ("Rewards", "https://uk.store.tapo.com/apps/bubblehouse/rewards/", "standard"),
+                ("Rewards terms and conditions",
+                 "https://uk.store.tapo.com/pages/tapo-rewards-program-terms-and-conditions", "standard"),
+                ("Referral", "https://uk.store.tapo.com/apps/bubblehouse/referral/", "standard"),
+                ("Senior discount", "https://uk.store.tapo.com/pages/seniordiscount", "standard"),
+                ("Youth discount", "https://uk.store.tapo.com/pages/youthdiscount", "standard"),
+                ("Tapo Care", "https://uk.store.tapo.com/pages/tapo-care", "standard"),
             ],
         },
     },
@@ -399,6 +441,10 @@ def init_db():
             conn.execute("ALTER TABLE provider_urls ADD COLUMN check_type TEXT NOT NULL DEFAULT 'basic'")
         if "name" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
             conn.execute("ALTER TABLE runs ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+        if "paused" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
+            conn.execute("ALTER TABLE runs ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+        if "progress" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
+            conn.execute("ALTER TABLE runs ADD COLUMN progress TEXT NOT NULL DEFAULT ''")
         # EE used to have a page type for every capture script; now the URL picks the script
         conn.execute(
             "UPDATE provider_urls SET page_type = CASE page_type WHEN 'ee_phone' THEN 'product' "
