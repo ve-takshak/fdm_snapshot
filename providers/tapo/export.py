@@ -102,9 +102,15 @@ def build_row(feed, dom, collection_url="", campaign="", today=None):
     }
 
 
-def write_row(out_dir, row):
+def forget(out_dir, file_name=FILE_NAME):
+    """The file was deleted: what was remembered about it is not true any more."""
+    with _LOCK:
+        _SEEN.pop(os.path.join(out_dir, file_name), None)
+
+
+def write_row(out_dir, row, file_name=FILE_NAME):
     """Add the row to the run's CSV (created with its header first). A product already in it is not added again."""
-    path = os.path.join(out_dir, FILE_NAME)
+    path = os.path.join(out_dir, file_name)
     key = (row["Model Name (SKU)"], row["Product Name"])
     with _LOCK:
         if path not in _SEEN:

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination, render_view_toggle with context %}
+{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination, render_view_toggle, render_bulk_bar with context %}
 {% block title %}Run #{{ run.id }}{% if run.name %} {{ run.name }}{% endif %}{% endblock %}
 {% block content %}
 {% set base_args = {
@@ -26,9 +26,6 @@
   <div class="pagehead-actions">
     {% if all_count %}
     <a class="btn-link" href="{{ url_for('run_download', run_id=run.id) }}">Download ZIP</a>
-    {% endif %}
-    {% if has_products_csv %}
-    <a class="btn-link" href="{{ url_for('run_products_csv', run_id=run.id) }}">Download products CSV</a>
     {% endif %}
     <a class="btn-link" href="{{ url_for('gallery', provider=run.provider_key, run_id=run.id) }}">Open in Gallery</a>
     {% if run.status in ('queued', 'running') %}
@@ -91,6 +88,7 @@
 
 <div class="tabs" role="tablist" id="run-tabs">
   <button type="button" class="tab-btn active" role="tab" data-tab="screenshots">Screenshots <span class="tab-count" id="tab-shot-count">{{ all_count }}</span></button>
+  {% if sheet %}<button type="button" class="tab-btn" role="tab" data-tab="sheet">Products Sheet <span class="tab-count">{{ sheet.rows|length }}</span></button>{% endif %}
   <button type="button" class="tab-btn" role="tab" data-tab="log">Execution Log</button>
 </div>
 
@@ -109,9 +107,6 @@
           <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }} / page</option>
           {% endfor %}
         </select>
-        {% if selected_section or search_query or per_page != DEFAULT_PER_PAGE %}
-        <a class="btn-link" href="{{ url_for('run_detail', run_id=run.id) }}#screenshots">Reset</a>
-        {% endif %}
         {{ render_view_toggle('run-view-toggle', 'gallery') }}
         <button type="button" class="primary" id="open-viewer" {% if not shots %}disabled{% endif %}>Open viewer</button>
       </form>
@@ -128,6 +123,7 @@
       </div>
     </div>
 
+    {{ render_bulk_bar() }}
     <div id="gallery" class="gallery">
       {% for s in shots %}
       {{ render_shot_card(s, run.folder, 'run-' ~ run.id, eager=(loop.index0 < 8)) }}
@@ -138,6 +134,107 @@
     {{ render_pagination(page, total_pages, 'run_detail', base_args, anchor='#screenshots') }}
   </section>
 </div>
+
+{% if sheet %}
+<div class="tab-panel" data-panel="sheet" hidden>
+  {% if sheet.lookup %}
+  <section class="card sheet-compare" id="sheet-compare">
+    <div class="card-head">
+      <div>
+        <h2>Compare with an older sheet</h2>
+        <div class="muted">Upload the sheet of an earlier day (.csv or .xlsx, same headings). Products that were out of stock or not ranged there and are not in this sheet can be looked up on the TP-Link site.</div>
+      </div>
+    </div>
+    {% if sheet.compare %}
+    <div class="sheet-current">
+      <span>Compared with <b>{{ sheet.old_name or 'the uploaded sheet' }}</b></span>
+      <form method="post" action="{{ url_for('sheet_remove', run_id=run.id) }}" style="display:inline">
+        <button class="danger sm" onclick="return confirm('Remove the older sheet? What was already looked up stays.')">Remove</button>
+      </form>
+    </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('sheet_compare', run_id=run.id) }}" enctype="multipart/form-data" class="sheet-upload">
+      <input type="file" name="sheet" accept=".csv,.xlsx" required>
+      <button class="primary">{{ 'Upload another sheet instead' if sheet.compare else 'Compare' }}</button>
+    </form>
+
+    {% if sheet.compare %}
+    {% set c = sheet.compare %}
+    <div class="sheet-stats">
+      <div class="sheet-stat"><b>{{ c.old_count }}</b><span>products in the older sheet</span></div>
+      <div class="sheet-stat"><b>{{ c.unavailable|length }}</b><span>were out of stock or not ranged</span></div>
+      <div class="sheet-stat"><b>{{ c.covered|length }}</b><span>already in this run's sheet (left out)</span></div>
+      <div class="sheet-stat is-todo"><b>{{ c.to_check|length }}</b><span>to check on the TP-Link site{% if sheet.found_count %} &middot; {{ sheet.found_count }} done{% endif %}</span></div>
+    </div>
+    {% if c.to_check %}
+    <h3 class="sheet-subhead">To check on the TP-Link site</h3>
+    <div class="table-scroll is-todo">
+    <table class="data">
+      <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Old sheet said</th><th>TP-Link site</th></tr></thead>
+      <tbody>
+      {% for r in c.to_check %}
+        {% set hit = sheet.found.get(r['Model Name (SKU)'].lower().split()|join(' ')) %}
+        <tr>
+          <td>{{ r['Product Name'] }}</td><td>{{ r['Model Name (SKU)'] }}</td><td>{{ r['Product Category'] }}</td>
+          <td>{{ r['Promotional Price'] }}</td>
+          <td>{% if hit %}{{ hit['Promotion'] }}{% else %}<span class="muted">not checked yet</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if not sheet.lookup_on %}
+    <p class="muted">Looking products up on the TP-Link site is turned off in this provider's settings.</p>
+    {% elif run.status in ('queued', 'running') %}
+    <p class="muted">Wait for the run to finish, then check these products on the TP-Link site.</p>
+    {% elif c.waiting or sheet.found_count %}
+    <form method="post" action="{{ url_for('sheet_lookup', run_id=run.id) }}" class="sheet-upload">
+      {% if c.waiting %}
+      <button class="primary">{{ 'Check the other' if sheet.found_count else 'Check' }} {{ c.waiting|length }} product{{ '' if c.waiting|length == 1 else 's' }} on the TP-Link site</button>
+      {% endif %}
+      {% if sheet.found_count %}
+      <button name="fresh" value="1" onclick="return confirm('Start over? The {{ sheet.found_count }} results found so far and their screenshots are deleted from this run (and the rows they added leave the sheet), then all {{ c.to_check|length }} products are checked again.')">Start over: check all {{ c.to_check|length }} again</button>
+      {% endif %}
+      <span class="muted">The results are added to this run's sheet, the pictures to its screenshots ("TP-Link site").</span>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if c.covered %}
+    <details><summary>{{ c.covered|length }} left out because this run's sheet has them</summary>
+      <ul>{% for r in c.covered %}<li>{{ r['Model Name (SKU)'] }} &ndash; {{ r['Product Name'] }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card sheet-own" id="sheet">
+    <div class="card-head">
+      <div>
+        <h2>Products Sheet</h2>
+        <div class="muted">{{ sheet.rows|length }} products in this run's sheet{% if sheet.found_count %}, {{ sheet.found_count }} of them added from the TP-Link site{% endif %}</div>
+      </div>
+      <div>
+        <a class="btn-link" href="{{ url_for('run_products_csv', run_id=run.id) }}">Download sheet</a>
+      </div>
+    </div>
+    <details class="sheet-fold">
+      <summary>Show the sheet ({{ sheet.rows|length }} products)</summary>
+      <div class="table-scroll">
+      <table class="data">
+        <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Promotional price</th><th>Standard price</th><th>Promotion</th></tr></thead>
+        <tbody>
+        {% for r in sheet.rows %}
+          <tr><td>{{ r['Product Name'] }}{% if sheet.found.get(r['Model Name (SKU)'].lower().split()|join(' ')) %} <span class="src-tag">TP-Link site</span>{% endif %}</td><td>{{ r['Model Name (SKU)'] }}</td><td>{{ r['Product Category'] }}</td>
+              <td>{{ r['Promotional Price'] }}</td><td>{{ r['Standard Price'] }}</td><td>{{ r['Promotion'] }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+  </section>
+</div>
+{% endif %}
 
 <div class="tab-panel" data-panel="log" hidden>
   <section class="card">
@@ -184,7 +281,7 @@
   var tabsEl = document.getElementById('run-tabs');
   var panels = document.querySelectorAll('.tab-panel[data-panel]');
   function activateTab(tab, updateHash) {
-    var target = tab === 'log' ? 'log' : 'screenshots';
+    var target = (tab === 'log' || (tab === 'sheet' && document.querySelector('.tab-panel[data-panel="sheet"]'))) ? tab : 'screenshots';
     tabsEl.querySelectorAll('.tab-btn[data-tab]').forEach(function (btn) {
       btn.classList.toggle('active', btn.dataset.tab === target);
     });

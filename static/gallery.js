@@ -29,7 +29,7 @@
           display: {
             left: ["counter"],
             middle: ["zoomIn", "zoomOut", "toggle1to1", "reset"],
-            right: ["download", "openTab", "autoplay", "fullscreen", "thumbs", "close"],
+            right: ["download", "delete", "openTab", "autoplay", "fullscreen", "thumbs", "close"],
           },
           items: {
             download: {
@@ -43,6 +43,14 @@
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
+              },
+            },
+            delete: {
+              tpl: '<button class="f-button" title="Delete screenshot" aria-label="Delete screenshot"><svg tabindex="-1" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>',
+              click: function (carousel) {
+                var slide = carousel.getSlides()[carousel.getPage()];
+                var card = slide && slide.triggerEl && slide.triggerEl.closest("figure");
+                if (card && card.dataset.id) deleteShot(card.dataset.id);
               },
             },
             openTab: {
@@ -61,6 +69,104 @@
       },
     });
   }
+
+  // Delete a screenshot (the card's trash icon, or the viewer's): ask, delete, then reload the page where it was.
+  function deleteShot(id) {
+    if (!id || !window.confirm("Delete this screenshot? The image is removed for good.")) return;
+    fetch("/screenshots/" + id + "/delete", { method: "POST" }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (!res.ok) { window.alert(res.data.error || "Could not delete the screenshot."); return; }
+      try { sessionStorage.setItem("snapshoting-scroll", String(window.scrollY)); } catch (e) { /* ignore */ }
+      window.location.reload();
+    }).catch(function () { window.alert("Could not delete the screenshot."); });
+  }
+
+  // Bulk selection: tick cards (or "Select all on this page"), then "Delete selected".
+  function pickedBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll(".shot-select:checked"));
+  }
+
+  function refreshBulkBar() {
+    var n = pickedBoxes().length;
+    var count = document.getElementById("bulk-count");
+    if (!count) return;
+    count.textContent = n + " selected";
+    document.getElementById("bulk-none").disabled = n === 0;
+    document.getElementById("bulk-delete").disabled = n === 0;
+    document.getElementById("bulk-zip").disabled = n === 0;
+    document.querySelectorAll(".shot-card").forEach(function (card) {
+      var box = card.querySelector(".shot-select");
+      card.classList.toggle("is-selected", !!(box && box.checked));
+    });
+  }
+
+  document.addEventListener("change", function (ev) {
+    if (ev.target.classList && ev.target.classList.contains("shot-select")) refreshBulkBar();
+  });
+
+  document.addEventListener("click", function (ev) {
+    var id = ev.target && ev.target.id;
+    if (id === "bulk-all") {
+      document.querySelectorAll(".shot-card .shot-select").forEach(function (box) {
+        if (box.closest(".shot-card").offsetParent !== null) box.checked = true;
+      });
+      refreshBulkBar();
+    } else if (id === "bulk-none") {
+      pickedBoxes().forEach(function (box) { box.checked = false; });
+      refreshBulkBar();
+    } else if (id === "bulk-zip") {
+      var zipIds = pickedBoxes().map(function (box) { return parseInt(box.dataset.shotId, 10); });
+      if (!zipIds.length) return;
+      var zipBtn = ev.target;
+      zipBtn.disabled = true;
+      zipBtn.textContent = "Preparing zip…";
+      fetch("/screenshots/download-selected", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: zipIds })
+      }).then(function (r) {
+        if (!r.ok) return r.json().then(function (d) { throw new Error(d.error || "Could not make the zip."); });
+        return r.blob();
+      }).then(function (blob) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "screenshots-" + zipIds.length + ".zip";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      }).catch(function (err) { window.alert(err.message || "Could not make the zip."); })
+        .then(function () { zipBtn.textContent = "Download selected (zip)"; refreshBulkBar(); });
+    } else if (id === "bulk-delete") {
+      var ids = pickedBoxes().map(function (box) { return parseInt(box.dataset.shotId, 10); });
+      if (!ids.length || !window.confirm("Delete " + ids.length + " screenshot" + (ids.length === 1 ? "" : "s") +
+          "? The images are removed for good.")) return;
+      fetch("/screenshots/delete-selected", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids })
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+          if (!res.ok) { window.alert(res.data.error || "Could not delete the screenshots."); return; }
+          if (res.data.skipped) window.alert(res.data.skipped + " screenshot(s) belong to a run that is still going and were kept.");
+          try { sessionStorage.setItem("snapshoting-scroll", String(window.scrollY)); } catch (e) { /* ignore */ }
+          window.location.reload();
+        }).catch(function () { window.alert("Could not delete the screenshots."); });
+    }
+  });
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".shot-del");
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    deleteShot(btn.dataset.shotId);
+  });
+
+  try {
+    var savedScroll = sessionStorage.getItem("snapshoting-scroll");
+    if (savedScroll !== null) {
+      sessionStorage.removeItem("snapshoting-scroll");
+      window.addEventListener("load", function () { window.scrollTo(0, parseInt(savedScroll, 10) || 0); });
+    }
+  } catch (e) { /* ignore */ }
 
   function createShotFigure(shot, opts) {
     var imgUrl = opts.baseUrl + shot.filename;
@@ -114,6 +220,24 @@
     dl.setAttribute("aria-label", "Download screenshot");
     dl.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
     media.appendChild(dl);
+
+    if (shot.id) {
+      var pick = document.createElement("label");
+      pick.className = "shot-pick";
+      pick.title = "Select";
+      pick.innerHTML = '<input type="checkbox" class="shot-select" aria-label="Select screenshot">';
+      pick.firstChild.dataset.shotId = shot.id;
+      media.appendChild(pick);
+
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "shot-del";
+      del.dataset.shotId = shot.id;
+      del.title = "Delete screenshot";
+      del.setAttribute("aria-label", "Delete screenshot");
+      del.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+      media.appendChild(del);
+    }
 
     fig.appendChild(media);
 

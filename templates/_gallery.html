@@ -32,6 +32,10 @@
     <a class="shot-dl" href="{{ img_url }}" download="{{ s.filename }}" title="Download screenshot" aria-label="Download screenshot">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
     </a>
+    <label class="shot-pick" title="Select"><input type="checkbox" class="shot-select" data-shot-id="{{ s.id }}" aria-label="Select screenshot"></label>
+    <button type="button" class="shot-del" data-shot-id="{{ s.id }}" title="Delete screenshot" aria-label="Delete screenshot">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+    </button>
   </div>
   <figcaption>
     <div class="shot-title-row">
@@ -60,6 +64,16 @@
     {% endif %}
   </figcaption>
 </figure>
+{%- endmacro %}
+
+{% macro render_bulk_bar() -%}
+<div class="bulk-bar" id="bulk-bar">
+  <span id="bulk-count">0 selected</span>
+  <button type="button" id="bulk-all">Select all on this page</button>
+  <button type="button" id="bulk-none" disabled>Clear selection</button>
+  <button type="button" id="bulk-zip" disabled>Download selected (zip)</button>
+  <button type="button" class="danger" id="bulk-delete" disabled>Delete selected</button>
+</div>
 {%- endmacro %}
 
 {% macro render_view_toggle(toggle_id='gallery-view-toggle', grid_id='gallery-grid') -%}

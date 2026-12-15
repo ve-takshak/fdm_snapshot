@@ -88,6 +88,8 @@ def resume_run(run_id, options, drop_shot_id=None):
                     pass
                 conn.execute("DELETE FROM screenshots WHERE id=?", (drop_shot_id,))
         what = ", ".join(f"{k}={v}" for k, v in options.items() if k in ("pages", "steps", "sections"))
+        if options.get("tplink_items"):
+            what = f"{len(options['tplink_items'])} products on tp-link.com"
         conn.execute(
             "UPDATE runs SET status='queued', finished_at=NULL, pid=?, log = log || ? WHERE id=?",
             (os.getpid(), f"[{db.utcnow()}] [INFO] --- Retrying inside this run ({what}) ---\n", run_id),

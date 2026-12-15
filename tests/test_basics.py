@@ -296,6 +296,272 @@ class BasicsTest(unittest.TestCase):
                 conn.execute("DELETE FROM runs WHERE id=?", (rid,))
         self.assertEqual(seen["options"], {"sections": ["urls"], "only_urls": [url]})
 
+    OLD_SHEET = (
+        "Date,Provider,Manufacturer,Product Name,Model Name (SKU),Product Category,Promotional Price,Standard Price,Promotion,Description\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C200 V3.20 Pan/Tilt,Tapo C200 V3.20,Indoor Camera,Out of stock,Out of stock,Shop with retailers,Flexible storage\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C310 Outdoor,Tapo C310 ,Outdoor Camera,Not Ranged,Not Ranged,-,Night vision\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C210 Priced,Tapo C210 V2.2,Indoor Camera,\xa318.99,\xa327.99,Save 32%,Pan tilt\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C210 Not ranged,Tapo C210 V2.2,Indoor Camera,Not Ranged,Not Ranged,-,Pan tilt\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C500 V1,Tapo C500 V1,Outdoor Camera,Out of stock,Out of stock,Shop with retailers,Pan tilt\n"
+        "08/12/2026,TP-Link,Tapo,Tapo C100,Tapo C100,Indoor Camera,\xa313.99,\xa317.99,-,Mini\n"
+    ).encode("cp1252")
+
+    def test_an_older_sheet_is_read_and_compared(self):
+        from providers.tapo import export, sheets
+        old = sheets.read_rows(self.OLD_SHEET, "yesterday.csv")       # not UTF-8: the pound sign is one byte
+        self.assertEqual(len(old), 6)
+        self.assertEqual(old[2]["Promotional Price"], "\u00a318.99")
+        self.assertEqual(old[1]["Model Name (SKU)"], "Tapo C310")      # trailing space gone
+        # headings in another order and spelling are matched by name
+        odd = "sku;Product Name;STANDARD PRICE;promotional price\nTapo X;X;Out of stock;Out of stock\n"
+        row = sheets.read_rows(odd.encode("utf-8"), "odd.csv")[0]
+        self.assertEqual((row["Model Name (SKU)"], row["Standard Price"]), ("Tapo X", "Out of stock"))
+        with self.assertRaises(sheets.SheetError):
+            sheets.read_rows(b"Name,Price\nA,1\n", "bad.csv")
+        with self.assertRaises(sheets.SheetError):
+            sheets.read_rows(b"x", "bad.txt")
+        # today's sheet has C500 V1 (its price does not matter) and a priced C200 V3.20 spelled differently
+        today = [export.build_row({}, {"title": "Tapo C500"}), export.build_row({}, {"title": "x"})]
+        today[0]["Model Name (SKU)"], today[1]["Model Name (SKU)"] = "tapo  c500 v1", "Tapo C999"
+        result = sheets.compare(today, old)
+        self.assertEqual([r["Model Name (SKU)"] for r in result["unavailable"]],
+                         ["Tapo C200 V3.20", "Tapo C310", "Tapo C500 V1"])  # C210 has a priced row: available
+        self.assertEqual([r["Model Name (SKU)"] for r in result["covered"]], ["Tapo C500 V1"])
+        self.assertEqual([r["Model Name (SKU)"] for r in result["to_check"]], ["Tapo C200 V3.20", "Tapo C310"])
+        # xlsx
+        import openpyxl
+        wb = openpyxl.Workbook()
+        wb.active.append(["Model Name (SKU)", "Promotional Price", "Standard Price"])
+        wb.active.append(["Tapo Y", "Not Ranged", "Not Ranged"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        self.assertEqual(sheets.read_rows(buf.getvalue(), "o.xlsx")[0]["Model Name (SKU)"], "Tapo Y")
+
+    def test_tplink_lookup_helpers(self):
+        from providers.tapo import tplink
+        self.assertEqual(tplink.base_model("Tapo C100 V4.2"), "Tapo C100")
+        self.assertEqual(tplink.base_model("TD23 + Chime"), "TD23")
+        self.assertEqual(tplink.queries("Tapo C410 KIT"), ["Tapo C410 KIT", "Tapo C410"])
+        self.assertEqual(tplink.candidate_slugs("TC41"), ["tc41", "tapo-tc41"])
+        self.assertEqual(tplink.candidate_slugs("Tapo C410 KIT"), ["tapo-c410-kit", "tapo-c410", "c410-kit"])
+        links = ["https://www.tp-link.com/uk/support/faq/2623/",
+                 "https://www.tp-link.com/uk/home-networking/cloud-camera/tapo-c200c/",
+                 "https://www.tp-link.com/uk/home-networking/cloud-camera/tapo-c200/#x"]
+        self.assertEqual(tplink.pick_product_link(links, "Tapo C200 V3.20"),
+                         "https://www.tp-link.com/uk/home-networking/cloud-camera/tapo-c200/")
+        self.assertIsNone(tplink.pick_product_link(links, "Tapo C999"))
+        amazon = "https://www.amazon.co.uk/Tapo/dp/B08ZNTM1X1/ref=sr_1_2?x=1"
+        brand = "https://uk.store.tapo.com/products/smarthome-tapo-c210"
+        self.assertEqual(tplink.promotion_for_shops([amazon]), "Available at Amazon")
+        self.assertEqual(tplink.promotion_for_shops([amazon, amazon]), "Available at Amazon")
+        self.assertEqual(tplink.promotion_for_shops([brand]), "Available at TP-Link Brand Store")
+        self.assertEqual(tplink.promotion_for_shops([brand, amazon]), "Shop with retailers")
+        self.assertEqual(tplink.shop_name("https://www.currys.co.uk/x"), "Currys")
+        # a product on the Tapo store: its row (prices, promotion) is used, under the old sheet's model name
+        from providers.tapo import sheets
+        old_row = {c: "" for c in sheets.COLUMNS} | {"Model Name (SKU)": "Tapo C210 V2.2", "Product Name": "Old name",
+                                                      "Promotional Price": "Out of stock", "Standard Price": "Out of stock"}
+        store = dict(old_row, **{"Product Name": "Tapo C210 Indoor 2K", "Promotional Price": "\u00a318.99",
+                                 "Standard Price": "\u00a327.99", "Promotion": "Save 32%"})
+        row = sheets.lookup_row(old_row, "Save 32%", store)
+        self.assertEqual((row["Product Name"], row["Promotional Price"], row["Model Name (SKU)"]),
+                         ("Tapo C210 Indoor 2K", "\u00a318.99", "Tapo C210 V2.2"))
+        self.assertEqual(sheets.lookup_row(old_row, "Shop with retailers")["Promotional Price"], "Out of stock")
+        # the Brand Store link gives a 404 / the store's home page: the old row stays, marked out of stock
+        gone = tplink.missing_on_store_row(dict(old_row, **{"Promotional Price": "Not Ranged", "Standard Price": "Not Ranged"}), [])
+        self.assertEqual((gone["Product Name"], gone["Promotional Price"], gone["Standard Price"], gone["Promotion"]),
+                         ("Old name", "Out of stock", "Out of stock", "-"))
+        self.assertEqual(tplink.missing_on_store_row(old_row, ["https://amazon.co.uk/x"])["Promotion"], "Shop with retailers")
+
+    def test_products_sheet_tab_compare_lookup_and_merge(self):
+        import csv
+        import runner
+        from providers.tapo import export, sheets
+        folder = os.path.join(db.SCREENSHOT_DIR, "d", "tapo-run8")
+        os.makedirs(folder, exist_ok=True)
+        row = export.build_row({"variants": [{"sku": "Tapo C500 V1", "price": 3999, "available": True}]}, {"title": "Tapo C500"})
+        export.write_row(folder, row)
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date) "
+                               "VALUES (?,?,?,?,?)", (pid, db.utcnow(), "done", "d/tapo-run8", "d")).lastrowid
+            db.set_setting(conn, pid, "tplink_lookup", "1")
+        try:
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertIn('data-tab="sheet"', page)
+            self.assertIn("Download sheet", page)
+            # upload an older sheet
+            bad = self.client.post(f"/runs/{rid}/sheet/compare", data={"sheet": (io.BytesIO(b"x,y\n1,2\n"), "bad.csv")},
+                                   content_type="multipart/form-data", follow_redirects=True)
+            self.assertIn("Model Name (SKU)", bad.get_data(as_text=True))
+            self.client.post(f"/runs/{rid}/sheet/compare", data={"sheet": (io.BytesIO(self.OLD_SHEET), "old.csv")},
+                             content_type="multipart/form-data")
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertIn("<b>1</b><span>already in this run's sheet (left out)</span>", page)
+            self.assertIn('<details class="sheet-fold">', page)        # the run's own sheet is folded
+            self.assertNotIn('<details class="sheet-fold" open', page)
+            self.assertIn("Tapo C200 V3.20", page)
+            self.assertIn("Compared with <b>old.csv</b>", page)
+            self.assertIn("Upload another sheet instead", page)
+            self.assertIn("Check 2 products on the TP-Link site", page)
+            # the lookup starts inside this run with the two products still to check
+            seen = {}
+            real = runner.resume_run
+            runner.resume_run = lambda run_id, options, drop_shot_id=None: seen.update(run=run_id, options=options)
+            try:
+                self.client.post(f"/runs/{rid}/sheet/lookup")
+            finally:
+                runner.resume_run = real
+            self.assertEqual([i["Model Name (SKU)"] for i in seen["options"]["tplink_items"]], ["Tapo C200 V3.20", "Tapo C310"])
+            from providers.tapo import TapoProvider
+            self.assertEqual(len(TapoProvider().jobs([], seen["options"])), 2)
+            # one was looked up: the next lookup only does the other, and the merged sheet has both
+            found = sheets.lookup_row(sheets.read_rows(self.OLD_SHEET, "o.csv")[0], "Available at Amazon")
+            sheets.add_found(folder, found)
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertIn("Available at Amazon", page)
+            self.assertIn("Check the other 1 product on the TP-Link site", page)
+            self.assertIn("1 of them added from the TP-Link site", page)
+            self.assertIn("<b>1</b><span>already in this run's sheet (left out)</span>", page)   # the added row does not count
+            # the run's sheet itself got the product
+            with open(os.path.join(folder, "products.csv"), newline="", encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([r["Model Name (SKU)"] for r in rows], ["Tapo C500 V1", "Tapo C200 V3.20"])
+            self.assertEqual(rows[1]["Promotion"], "Available at Amazon")
+            # retrying a failed lookup does only that product
+            with db.get_db() as conn:
+                sid = conn.execute("INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                                   "VALUES (?,?,?,?,?,?,?,?)", (rid, 5, "", "Tapo C310", "tplink", "", 1, db.utcnow())).lastrowid
+            seen.clear()
+            runner.resume_run = lambda run_id, options, drop_shot_id=None: seen.update(options=options)
+            try:
+                self.client.post(f"/runs/{rid}/retry", data={"shot_id": sid})
+            finally:
+                runner.resume_run = real
+            self.assertEqual([i["Model Name (SKU)"] for i in seen["options"]["tplink_items"]], ["Tapo C310"])
+            # removing the older sheet: the comparison goes, what was found stays
+            self.client.post(f"/runs/{rid}/sheet/remove")
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertNotIn("Compared with", page)
+            self.assertNotIn("To check on the TP-Link site", page)
+            self.assertIn("added from the TP-Link site", page)
+            self.client.post(f"/runs/{rid}/sheet/compare", data={"sheet": (io.BytesIO(self.OLD_SHEET), "old.csv")},
+                             content_type="multipart/form-data")
+            # start over: the earlier results go, every product is checked again
+            sheets.add_found(folder, found)
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertIn("Start over: check all 2 again", page)
+            seen.clear()
+            runner.resume_run = lambda run_id, options, drop_shot_id=None: seen.update(options=options)
+            try:
+                self.client.post(f"/runs/{rid}/sheet/lookup", data={"fresh": "1"})
+            finally:
+                runner.resume_run = real
+            self.assertEqual(len(seen["options"]["tplink_items"]), 2)
+            self.assertFalse(os.path.exists(os.path.join(folder, sheets.LOOKUP_FILE)))
+            with open(os.path.join(folder, "products.csv"), newline="", encoding="utf-8-sig") as f:   # and left the sheet
+                self.assertEqual([r["Model Name (SKU)"] for r in csv.DictReader(f)], ["Tapo C500 V1"])
+            # turned off in the settings: no lookup
+            with db.get_db() as conn:
+                db.set_setting(conn, pid, "tplink_lookup", "0")
+            seen.clear()
+            runner.resume_run = lambda run_id, options, drop_shot_id=None: seen.update(options=options)
+            try:
+                self.client.post(f"/runs/{rid}/sheet/lookup")
+            finally:
+                runner.resume_run = real
+            self.assertEqual(seen, {})
+        finally:
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
+            with db.get_db() as conn:
+                db.set_setting(conn, pid, "tplink_lookup", "1")
+                conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
+    def test_a_screenshot_can_be_deleted(self):
+        folder = os.path.join(db.SCREENSHOT_DIR, "d", "tapo-run7")
+        os.makedirs(os.path.join(folder, ".thumbs"), exist_ok=True)
+        for name in ("001_a.png", "002_b.png"):
+            open(os.path.join(folder, name), "wb").write(b"x")
+        open(os.path.join(folder, ".thumbs", "001_a.webp"), "wb").write(b"x")
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date, screenshot_count) "
+                               "VALUES (?,?,?,?,?,2)", (pid, db.utcnow(), "running", "d/tapo-run7", "d")).lastrowid
+            ids = [conn.execute("INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                                "VALUES (?,?,?,?,?,?,0,?)", (rid, n, f, f, "urls", "", db.utcnow())).lastrowid
+                   for n, f in ((1, "001_a.png"), (2, "002_b.png"))]
+        try:
+            page = self.client.get(f"/runs/{rid}").get_data(as_text=True)
+            self.assertIn('class="shot-del"', page)
+            # not while the run is going
+            self.assertEqual(self.client.post(f"/screenshots/{ids[0]}/delete").status_code, 409)
+            with db.get_db() as conn:
+                conn.execute("UPDATE runs SET status='done' WHERE id=?", (rid,))
+            reply = self.client.post(f"/screenshots/{ids[0]}/delete")
+            self.assertEqual(reply.get_json()["deleted"], 1)
+            self.assertFalse(os.path.exists(os.path.join(folder, "001_a.png")))
+            self.assertFalse(os.path.exists(os.path.join(folder, ".thumbs", "001_a.webp")))
+            self.assertTrue(os.path.exists(os.path.join(folder, "002_b.png")))
+            with db.get_db() as conn:
+                self.assertEqual(conn.execute("SELECT screenshot_count FROM runs WHERE id=?", (rid,)).fetchone()[0], 1)
+            self.assertEqual(self.client.post(f"/screenshots/{ids[0]}/delete").status_code, 404)
+        finally:
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM screenshots WHERE run_id=?", (rid,))
+                conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
+    def test_several_screenshots_can_be_deleted_at_once(self):
+        import shutil
+        folder = os.path.join(db.SCREENSHOT_DIR, "d", "tapo-run6")
+        os.makedirs(folder, exist_ok=True)
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()["id"]
+            rid = conn.execute("INSERT INTO runs (provider_id, started_at, status, folder, run_date, screenshot_count) "
+                               "VALUES (?,?,?,?,?,3)", (pid, db.utcnow(), "running", "d/tapo-run6", "d")).lastrowid
+            ids = []
+            for n in (1, 2, 3):
+                with open(os.path.join(folder, f"00{n}_x.png"), "wb") as f:
+                    f.write(b"x")
+                ids.append(conn.execute("INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                                        "VALUES (?,?,?,?,?,?,0,?)", (rid, n, f"00{n}_x.png", "x", "urls", "", db.utcnow())).lastrowid)
+        try:
+            page = self.client.get("/gallery?run_id=%d" % rid).get_data(as_text=True)
+            self.assertIn('id="bulk-bar"', page)
+            self.assertIn('class="shot-select"', page)
+            self.assertEqual(self.client.post("/screenshots/delete-selected", json={"ids": []}).status_code, 400)
+            self.assertIn('id="bulk-zip"', page)
+            self.assertEqual(self.client.post("/screenshots/download-selected", json={"ids": []}).status_code, 400)
+            zipped = self.client.post("/screenshots/download-selected", json={"ids": ids[:2] + [999999]})
+            self.assertEqual(zipped.mimetype, "application/zip")
+            import io, zipfile
+            self.assertEqual(sorted(zipfile.ZipFile(io.BytesIO(zipped.get_data())).namelist()), ["001_x.png", "002_x.png"])
+            reply = self.client.post("/screenshots/delete-selected", json={"ids": ids}).get_json()
+            self.assertEqual((reply["deleted"], reply["skipped"]), (0, 3))     # the run is still going
+            with db.get_db() as conn:
+                conn.execute("UPDATE runs SET status='done' WHERE id=?", (rid,))
+            reply = self.client.post("/screenshots/delete-selected", json={"ids": ids[:2] + [999999]}).get_json()
+            self.assertEqual((reply["deleted"], reply["skipped"]), (2, 0))
+            self.assertEqual(sorted(os.listdir(folder)), ["003_x.png"])
+            with db.get_db() as conn:
+                self.assertEqual(conn.execute("SELECT screenshot_count FROM runs WHERE id=?", (rid,)).fetchone()[0], 1)
+            # the Screenshots tab of a run has no Reset link
+            self.assertNotIn(">Reset<", self.client.get(f"/runs/{rid}").get_data(as_text=True))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM screenshots WHERE run_id=?", (rid,))
+                conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
+    def test_homepage_sliders_of_customers_are_skipped(self):
+        from providers.tapo import home
+        self.assertEqual(home.skip_reason("pf-slider scrollfix", "\u201c Awesome Video Doorbell ... Verified Buyer"), "customer reviews")
+        self.assertEqual(home.skip_reason("ai-ugc-carousel__wrapper-avffiuvyxmjhua0", "Maria Mike Dale Simon"), "customers' photos")
+        self.assertIsNone(home.skip_reason("pf-slider pf-c-ct", "Indoor Security Cameras Outdoor Security Cameras"))
+        self.assertIsNone(home.skip_reason("pf-slider scrollfix has-loaded", "Jan, 2026 Stonkingly good doorbell"))
+
     def test_run_progress_and_time_left(self):
         import progress
         from providers.tapo import TapoProvider

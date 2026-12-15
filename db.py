@@ -88,6 +88,8 @@ DEFAULT_SETTINGS = {
     "retention_days": "0",      # 0 = keep everything
     "export_products": "0",     # providers with product pages: also write the product details to a CSV
     "export_campaign": "",      # text put in front of the Promotion column of that CSV
+    "tplink_lookup": "1",       # Tapo: products missing from the store may be looked up on tp-link.com
+    "tplink_url": "https://www.tp-link.com/uk/",
 }
 
 # How many browsers one run uses at the same time (Settings page).

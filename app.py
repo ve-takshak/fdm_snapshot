@@ -15,6 +15,7 @@ import thumbs
 import url_list
 from providers import get_provider
 from providers.common import ALL_SECTIONS
+from providers.tapo import sheets
 
 app = Flask(__name__)
 app.secret_key = "snapshoting-local-tool"
@@ -26,6 +27,7 @@ SECTION_LABELS = {
     "urls": "URL list",
 }
 SECTION_SHORT = {
+    "tplink": "TP-Link site",
     "homepage": "Homepage",
     "banners": "Banners",
     "menu": "Menus",
@@ -174,6 +176,10 @@ def provider_detail(key):
                 if getattr(get_provider(key), "product_export", False):
                     db.set_setting(conn, pid, "export_products", _checked("export_products"))
                     db.set_setting(conn, pid, "export_campaign", request.form.get("export_campaign", "").strip()[:300])
+                if getattr(get_provider(key), "sheet_lookup", False):
+                    db.set_setting(conn, pid, "tplink_lookup", _checked("tplink_lookup"))
+                    db.set_setting(conn, pid, "tplink_url",
+                                   request.form.get("tplink_url", "").strip()[:300] or db.DEFAULT_SETTINGS["tplink_url"])
                 days = request.form.get("retention_days", "0").strip()
                 db.set_setting(conn, pid, "retention_days", days if days.isdigit() else "0")
                 flash("Settings saved.", "ok")
@@ -206,6 +212,7 @@ def provider_detail(key):
                            browsers_max=db.BROWSERS_MAX, provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
                            product_export=getattr(impl, "product_export", False),
+                           sheet_lookup=getattr(impl, "sheet_lookup", False),
                            total_runs=total_runs, total_shots=total_shots,
                            latest_shot_run=latest_shot_run, latest_shots=latest_shots,
                            sections=impl.sections or ALL_SECTIONS, section_labels=SECTION_LABELS)
@@ -432,12 +439,13 @@ def run_detail(run_id):
     return render_template(
         "run.html",
         has_products_csv=has_products_csv,
+        sheet=_sheet_view(run) if has_products_csv else None,
         run=run,
         progress=progress.view(run["progress"]) if run["status"] in ("queued", "running") else None,
         options=json.loads(run["options"] or "{}"),
         selected_section=section,
         search_query=q,
-        sections=ALL_SECTIONS,
+        sections=ALL_SECTIONS + ["tplink"],
         last_id=last_id,
         failed_steps=failed_steps,
         **pg,
@@ -455,7 +463,7 @@ def retry_step(run_id):
     shot_id = request.form.get("shot_id", type=int)
     with db.get_db() as conn:
         shot = conn.execute(
-            "SELECT s.section, s.url, s.label, r.provider_id FROM screenshots s JOIN runs r ON r.id=s.run_id "
+            "SELECT s.section, s.url, s.label, r.provider_id, r.folder FROM screenshots s JOIN runs r ON r.id=s.run_id "
             "WHERE s.id=? AND s.run_id=? AND s.is_error=1", (shot_id, run_id)).fetchone()
         if not shot:
             abort(404)
@@ -472,6 +480,15 @@ def retry_step(run_id):
         options = {"sections": ["urls"], "pages": [row["name"]]}
         if step:
             options["steps"] = [step.group(1)]
+    elif section == "tplink":
+        # a product looked up on tp-link.com: the products of the last lookup were kept with the run
+        items = _lookup_items(shot["folder"])
+        item = max((i for i in items if (shot["label"] or "").startswith(i[sheets.SKU])),
+                   key=lambda i: len(i[sheets.SKU]), default=None)
+        if not item:
+            flash("This product is not in the last lookup any more; start the lookup again from the Products Sheet tab.", "error")
+            return redirect(url_for("run_detail", run_id=run_id))
+        options = {"tplink_items": [item]}
     elif row and section in _STEP_FOR_SECTION:
         options = {"sections": ["urls"], "pages": [row["name"]], "steps": _STEP_FOR_SECTION[section]}
     elif row and section == "urls":
@@ -512,6 +529,142 @@ def run_status(run_id):
                    log=db.local_log(run["log"]), shots=[dict(s) for s in shots], seqs=seqs,
                    progress=progress.view(run["progress"]),
                    finished=run["status"] not in ("queued", "running"))
+
+
+def _run_dir(folder):
+    return os.path.join(db.SCREENSHOT_DIR, *folder.split("/"))
+
+
+def _read_sheet(path):
+    """The rows of a sheet file of a run, or [] when there is none (or nothing usable in it)."""
+    try:
+        with open(path, "rb") as f:
+            return sheets.read_rows(f.read(), path)
+    except (OSError, sheets.SheetError):
+        return []
+
+
+def _lookup_items(folder):
+    try:
+        with open(os.path.join(_run_dir(folder), sheets.ITEMS_FILE), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _sheet_view(run):
+    """What the Products Sheet tab shows: today's rows and, when an older sheet was uploaded, the comparison."""
+    folder = _run_dir(run["folder"])
+    impl = get_provider(run["provider_key"])
+    view = {"rows": _read_sheet(os.path.join(folder, "products.csv")), "lookup": getattr(impl, "sheet_lookup", False),
+            "compare": None, "found": {}, "found_count": 0, "lookup_on": False}
+    if not view["lookup"]:
+        return view
+    with db.get_db() as conn:
+        settings = db.get_settings(conn, run["provider_id"])
+    view["lookup_on"] = settings.get("tplink_lookup") not in ("0", "")
+    found = _read_sheet(os.path.join(folder, sheets.LOOKUP_FILE))
+    view["found"] = {sheets.key(r[sheets.SKU]): r for r in found}
+    view["found_count"] = len(found)
+    # the rows a lookup added to the sheet are not what the Tapo store showed: they do not count as "in this run"
+    from_store = [r for r in view["rows"] if sheets.key(r[sheets.SKU]) not in view["found"]]
+    try:
+        with open(os.path.join(folder, sheets.OLD_NAME_FILE), encoding="utf-8") as f:
+            view["old_name"] = f.read().strip()
+    except OSError:
+        view["old_name"] = ""
+    old = _read_sheet(os.path.join(folder, sheets.OLD_FILE))
+    if old:
+        view["compare"] = sheets.compare(from_store, old)
+        view["compare"]["waiting"] = [r for r in view["compare"]["to_check"]
+                                      if sheets.key(r[sheets.SKU]) not in view["found"]]
+    return view
+
+
+def _sheet_run(run_id):
+    """The run and its folder, for a provider that can compare sheets (404 otherwise)."""
+    with db.get_db() as conn:
+        run = conn.execute("SELECT r.*, p.key AS provider_key FROM runs r JOIN providers p ON p.id=r.provider_id "
+                           "WHERE r.id=?", (run_id,)).fetchone()
+    if not run or not run["folder"] or not getattr(get_provider(run["provider_key"]), "sheet_lookup", False):
+        abort(404)
+    return run, _run_dir(run["folder"])
+
+
+@app.route("/runs/<int:run_id>/sheet/compare", methods=["POST"])
+def sheet_compare(run_id):
+    """Upload an older sheet to compare with this run's sheet."""
+    run, folder = _sheet_run(run_id)
+    upload = request.files.get("sheet")
+    back = url_for("run_detail", run_id=run_id) + "#sheet"
+    if not upload or not upload.filename:
+        flash("Choose the older sheet (.csv or .xlsx) first.", "error")
+        return redirect(back)
+    content = upload.read(5_000_001)
+    try:
+        if len(content) > 5_000_000:
+            raise sheets.SheetError("This file is too big (5 MB at most).")
+        rows = sheets.read_rows(content, upload.filename)
+    except sheets.SheetError as exc:
+        flash(str(exc), "error")
+        return redirect(back)
+    with open(os.path.join(folder, sheets.OLD_FILE), "wb") as f:
+        f.write(sheets.write_csv(rows))
+    with open(os.path.join(folder, sheets.OLD_NAME_FILE), "w", encoding="utf-8") as f:
+        f.write(upload.filename[:200])
+    flash(f"Compared with {upload.filename}: {len(rows)} rows read.", "ok")
+    return redirect(back)
+
+
+@app.route("/runs/<int:run_id>/sheet/remove", methods=["POST"])
+def sheet_remove(run_id):
+    """Forget the uploaded older sheet (what was already looked up on tp-link.com stays)."""
+    run, folder = _sheet_run(run_id)
+    for name in (sheets.OLD_FILE, sheets.OLD_NAME_FILE):
+        try:
+            os.remove(os.path.join(folder, name))
+        except OSError:
+            pass
+    flash("The older sheet was removed.", "ok")
+    return redirect(url_for("run_detail", run_id=run_id) + "#sheet")
+
+
+@app.route("/runs/<int:run_id>/sheet/lookup", methods=["POST"])
+def sheet_lookup(run_id):
+    """Look the products that are still missing up on tp-link.com, inside this run."""
+    run, folder = _sheet_run(run_id)
+    back = url_for("run_detail", run_id=run_id) + "#sheet"
+    view = _sheet_view(dict(run))
+    if not view["lookup_on"]:
+        flash("Looking products up on tp-link.com is turned off in the provider's settings.", "error")
+        return redirect(back)
+    if not view["compare"]:
+        flash("Upload an older sheet to compare first.", "error")
+        return redirect(back)
+    if run["status"] in ("queued", "running"):
+        flash(f"Run #{run_id} is still in progress; wait for it to finish first.", "error")
+        return redirect(back)
+    if request.form.get("fresh") == "1":
+        # start over: the earlier results and their pictures go, then every product is checked again
+        with db.get_db() as conn:
+            _delete_shots(conn, [r[0] for r in conn.execute(
+                "SELECT id FROM screenshots WHERE run_id=? AND section='tplink'", (run_id,))])
+        sheets.forget_found(folder)
+        todo = list(view["compare"]["to_check"])
+    else:
+        todo = view["compare"]["waiting"]
+    if not todo:
+        flash("Every product to check has been looked up already.", "ok")
+        return redirect(back)
+    with open(os.path.join(folder, sheets.ITEMS_FILE), "w", encoding="utf-8") as f:
+        json.dump(view["compare"]["to_check"], f, ensure_ascii=False)
+    try:
+        runner.resume_run(run_id, {"tplink_items": todo})
+    except RuntimeError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(f"Looking up {len(todo)} products on tp-link.com; the pictures are added to this run.", "ok")
+    return redirect(back)
 
 
 @app.route("/runs/<int:run_id>/products.csv")
@@ -570,6 +723,108 @@ def run_rename(run_id):
             abort(404)
     flash("Run name saved." if name else "Run name removed.", "ok")
     return redirect(url_for("run_detail", run_id=run_id))
+
+
+def _delete_shots(conn, shot_ids):
+    """Delete screenshots (image, thumbnail, record) of runs that are not going. Returns (deleted, skipped)."""
+    deleted = skipped = 0
+    runs = set()
+    for shot_id in shot_ids:
+        shot = conn.execute("SELECT s.id, s.run_id, s.filename, r.folder, r.status FROM screenshots s "
+                            "JOIN runs r ON r.id=s.run_id WHERE s.id=?", (shot_id,)).fetchone()
+        if not shot:
+            continue
+        if shot["status"] in ("queued", "running"):
+            skipped += 1
+            continue
+        if shot["folder"] and shot["filename"]:
+            run_dir = os.path.realpath(_run_dir(shot["folder"]))
+            image = os.path.realpath(os.path.join(run_dir, shot["filename"]))
+            if image.startswith(run_dir + os.sep):
+                for path in (image, thumbs.thumb_path_for(run_dir, shot["filename"])):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+        conn.execute("DELETE FROM screenshots WHERE id=?", (shot_id,))
+        runs.add(shot["run_id"])
+        deleted += 1
+    for run_id in runs:
+        shots, errors = (conn.execute("SELECT COUNT(*) FROM screenshots WHERE run_id=? AND is_error=?",
+                                      (run_id, flag)).fetchone()[0] for flag in (0, 1))
+        conn.execute("UPDATE runs SET screenshot_count=?, error_count=? WHERE id=?", (shots, errors, run_id))
+    return deleted, skipped
+
+
+@app.route("/screenshots/<int:shot_id>/delete", methods=["POST"])
+def screenshot_delete(shot_id):
+    """Delete one screenshot. Not while its run is going."""
+    with db.get_db() as conn:
+        if not conn.execute("SELECT 1 FROM screenshots WHERE id=?", (shot_id,)).fetchone():
+            return jsonify(error="That screenshot is already gone."), 404
+        deleted, skipped = _delete_shots(conn, [shot_id])
+        if skipped:
+            return jsonify(error="Wait for the run to finish (or cancel it) before deleting its screenshots."), 409
+    return jsonify(ok=True, deleted=deleted)
+
+
+@app.route("/screenshots/delete-selected", methods=["POST"])
+def screenshots_delete_selected():
+    """Delete several screenshots at once (those of a run that is still going are kept)."""
+    ids = []
+    for raw in (request.get_json(silent=True) or {}).get("ids") or []:
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    if not ids:
+        return jsonify(error="Select at least one screenshot."), 400
+    with db.get_db() as conn:
+        deleted, skipped = _delete_shots(conn, ids)
+    return jsonify(ok=True, deleted=deleted, skipped=skipped)
+
+
+@app.route("/screenshots/download-selected", methods=["POST"])
+def screenshots_download_selected():
+    """Zip the chosen screenshots (full-size images) and send the zip."""
+    ids = []
+    for raw in (request.get_json(silent=True) or {}).get("ids") or []:
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    if not ids:
+        return jsonify(error="Select at least one screenshot."), 400
+    with db.get_db() as conn:
+        marks = ",".join("?" * len(ids))
+        rows = conn.execute(
+            f"SELECT s.run_id, s.filename, r.folder FROM screenshots s JOIN runs r ON r.id=s.run_id "
+            f"WHERE s.id IN ({marks}) AND s.filename != '' ORDER BY s.run_id, s.seq", ids).fetchall()
+    several_runs = len({r["run_id"] for r in rows}) > 1
+    files, used = [], set()
+    for r in rows:
+        if not r["folder"]:
+            continue
+        run_dir = os.path.realpath(_run_dir(r["folder"]))
+        path = os.path.realpath(os.path.join(run_dir, r["filename"]))
+        if not (path.startswith(run_dir + os.sep) and os.path.isfile(path)):
+            continue
+        name = os.path.basename(r["filename"])
+        if several_runs:
+            name = f"run{r['run_id']}-{name}"
+        if name in used:
+            continue
+        used.add(name)
+        files.append((name, path))
+    if not files:
+        return jsonify(error="No image files were found for the selected screenshots."), 404
+    tmp = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+        for name, path in files:
+            zf.write(path, arcname=name)
+    tmp.seek(0)
+    return send_file(tmp, mimetype="application/zip", as_attachment=True,
+                     download_name=f"screenshots-{len(files)}.zip")
 
 
 @app.route("/runs/<int:run_id>/delete", methods=["POST"])

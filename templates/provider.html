@@ -282,7 +282,13 @@
         {% if product_export %}
         <label><input type="checkbox" name="export_products" {{ 'checked' if s.export_products == '1' }}> Export product details to a CSV file (one row for every product page visited; download it from the run)</label>
         {% endif %}
+        {% if sheet_lookup %}
+        <label><input type="checkbox" name="tplink_lookup" {{ 'checked' if s.tplink_lookup == '1' }}> Products Sheet: look up products that the store no longer shows on the TP-Link site (after comparing with an older sheet)</label>
+        {% endif %}
       </div>
+      {% if sheet_lookup %}
+      <label>TP-Link site used for that lookup <input name="tplink_url" maxlength="300" value="{{ s.tplink_url }}" placeholder="https://www.tp-link.com/uk/"></label>
+      {% endif %}
       {% if product_export %}
       <label>Text in front of the Promotion column of that CSV <input name="export_campaign" maxlength="300" value="{{ s.export_campaign }}" placeholder="e.g. Secret Santa Promotion - Unwrap a discount or Gift"></label>
       {% endif %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination, render_view_toggle with context %}
+{% from "_gallery.html" import render_shot_card, render_shot_summary, render_pagination, render_view_toggle, render_bulk_bar with context %}
 {% block title %}Gallery{% endblock %}
 {% block content %}
 {% set base_args = {
@@ -90,6 +90,7 @@
   </div>
 
   {% if shots %}
+  {{ render_bulk_bar() }}
   <div id="gallery-grid" class="gallery">
     {% for s in shots %}
     {{ render_shot_card(s, s.folder, 'gallery', show_run_link=True, eager=(loop.index0 < 8)) }}

@@ -6,7 +6,7 @@ One part per URL, so several browsers can work at the same time. The home page h
 from urllib.parse import urlparse
 
 from ..base import BaseProvider, RunCancelled
-from . import home
+from . import home, sheets, tplink
 
 
 class TapoProvider(BaseProvider):
@@ -14,6 +14,7 @@ class TapoProvider(BaseProvider):
     sections = ["urls"]
     product_options = False      # no accordion / slider / check type columns
     product_export = True        # the "Export product details to CSV" setting
+    sheet_lookup = True          # compare the sheet with an older one; look missing products up on tp-link.com
     # the store's offers pop-up is not shown to a browser that calls itself "HeadlessChrome"
     context_options = {"user_agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                                       "(KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")}
@@ -23,6 +24,8 @@ class TapoProvider(BaseProvider):
             job(ctx)
 
     def jobs(self, urls, options):
+        if options.get("tplink_items"):     # products of an older sheet to look up on tp-link.com
+            return [self._lookup_part(item) for item in options["tplink_items"]]
         if "urls" not in (options.get("sections") or self.sections):
             return []
         if options.get("only_urls"):      # retrying a product page that is not in the URL list
@@ -39,6 +42,18 @@ class TapoProvider(BaseProvider):
             part.weight = self._weight(u)
             parts.append(part)
         return parts
+
+    def _lookup_part(self, item):
+        def part(ctx):
+            ctx.stitch_tall = True      # a product page there is long too
+            try:
+                tplink.lookup(ctx, item)
+            except RunCancelled:
+                raise
+            except Exception as exc:    # one bad product must not stop the others
+                ctx.record_error(item[sheets.SKU], tplink.SECTION, exc)
+        part.weight = 1
+        return part
 
     @staticmethod
     def _weight(u):

@@ -296,6 +296,7 @@ class BaseProvider:
     context_options = {}     # extra settings for the browser, e.g. a user agent
     sections = None          # the "Start a capture" choices; None = all of them
     product_options = True   # the Accordion, Slider, Check type, Colour and Storage columns
+    sheet_lookup = False     # the run's products sheet can be compared with an older one (see providers/tapo)
 
     consent_selector = "#onetrust-accept-btn-handler"
 

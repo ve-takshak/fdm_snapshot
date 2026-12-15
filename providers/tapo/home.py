@@ -255,6 +255,15 @@ def _slider_roots(page):
     }""")
 
 
+def skip_reason(css_class, text):
+    """Why a slider is not photographed (None: it is). Customer reviews and customers' photos are left out."""
+    if re.search(r"read more reviews|view .{0,30} details|verified (buyer|purchase)", text or "", re.I):
+        return "customer reviews"
+    if re.search(r"ugc|testimonial", css_class or "", re.I):      # e.g. "ai-ugc-carousel": customers' own photos
+        return "customers' photos"
+    return None
+
+
 def sliders(ctx, max_slides=20):
     """Every slider of the page, one screenshot for each slide it shows."""
     page = ctx.page
@@ -264,8 +273,9 @@ def sliders(ctx, max_slides=20):
         root = page.locator(f'[data-snap-slider="{marker}"]').first
         nxt = root.locator('button[aria-label="Next"], button.pf-slider-next, button[aria-label="Scroll right"]').first
         name = " ".join(title.split())[:40] or f"slider {n}"
-        if re.search(r"read more reviews|view .{0,30} details|verified (buyer|purchase)", root.inner_text(timeout=5000), re.I):
-            ctx.log(f"Slider '{name}': customer reviews, skipped")
+        why = skip_reason(root.get_attribute("class"), root.inner_text(timeout=5000))
+        if why:
+            ctx.log(f"Slider '{name}': {why}, skipped")
             continue
         try:
             root.scroll_into_view_if_needed(timeout=5000)
