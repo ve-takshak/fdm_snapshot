@@ -112,12 +112,18 @@ SIMPLISAFE_PAGE_TYPES = {"standard": "Standard", "collection_products": "Shop pa
                          "build_page": "Build page (accordions + details)"}  # more are added as the capture steps for them are decided
 
 
+SKY_PAGE_TYPES = {"standard": "Standard", "tabs_buy": "Tabs + buy + basket",
+                  "deals_tab": "Deals page (Smart Home tab)"}
+
+
 def page_types(provider_key):
     # Vodafone has the same four types as EE
     if provider_key == "tapo":
         return TAPO_PAGE_TYPES
     if provider_key == "simplisafe":
         return SIMPLISAFE_PAGE_TYPES
+    if provider_key == "sky":
+        return SKY_PAGE_TYPES
     return EE_PAGE_TYPES if provider_key in ("ee", "vodafone") else PAGE_TYPES
 
 
@@ -313,6 +319,26 @@ PROVIDER_SEEDS = [
                 ("Build my system", "https://simplisafe.co.uk/build-my-system", "build_page"),
             ],
         },
+    },
+    {
+        "key": "sky",
+        "name": "Sky",
+        "base_url": "https://www.sky.com/",
+        "settings": {"browser_channel": "chrome", "export_products": "1",
+                     "export_campaign": ("30% off Smart Home Plan - Diamond VIP Offer || 20% off Smart Home Plan - VIP "
+                                         "Offer **Note - These offers are valid only for Diamond VIP or VIP customers "
+                                         "with Sky Full Fibre 100+ or the Sky Hub 6+ - Offers.")},
+        "groups": {"General": [
+            ("Homepage", "https://www.sky.com/", "standard"),
+            ("Smart home", "https://www.sky.com/smart-home?irct=global_nav_l1-smarthome", "standard"),
+            ("Video doorbell", "https://www.sky.com/smart-home/video-doorbell?irct=global_nav_l2_smarthome-smart-tech",
+             "tabs_buy"),
+            ("Smart home deals", "https://www.sky.com/deals?irct=global_nav_l2_smarthome-deals", "deals_tab"),
+            ("Smart tech help",
+             "https://www.sky.com/help/sky-smart-home-nav?irct=nav_quick_link_smart_home_p1-smart-tech-help", "standard"),
+            ("Store locator", "https://www.sky.com/shop/store-locator", "standard"),
+            ("Sky Protect (insurance)", "https://www.sky.com/protect?irct=global_nav_l1-insurance", "standard"),
+        ]},
     },
 ]
 

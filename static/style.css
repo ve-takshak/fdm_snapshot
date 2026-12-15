@@ -384,6 +384,7 @@ a.badge:hover { filter: brightness(.95); text-decoration: underline; }
   align-items: center;
   gap: 5px;
 }
+.pill-btn[hidden] { display: none; }   /* empty section pills on a run page */
 .pill-btn:hover { border-color: #0a5ab4; color: #0a5ab4; background: #fff; }
 .pill-btn.active { background: #0a5ab4; border-color: #0a5ab4; color: #fff; }
 .pill-btn .pill-count { opacity: .8; font-size: 11px; }

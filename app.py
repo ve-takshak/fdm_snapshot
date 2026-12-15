@@ -449,7 +449,8 @@ def run_detail(run_id):
         options=json.loads(run["options"] or "{}"),
         selected_section=section,
         search_query=q,
-        sections=ALL_SECTIONS + ["tplink"],
+        # the "TP-Link site" tab only exists for providers that look products up there (Tapo)
+        sections=ALL_SECTIONS + (["tplink"] if getattr(get_provider(run["provider_key"]), "sheet_lookup", False) else []),
         last_id=last_id,
         failed_steps=failed_steps,
         **pg,

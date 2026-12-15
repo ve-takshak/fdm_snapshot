@@ -18,6 +18,7 @@
         Zoomable: {
           Panzoom: {
             maxScale: 4,
+            wheelAction: "pan",     // the wheel scrolls the zoomed picture; zoom with the + / - / 1:1 buttons or a double click
           },
         },
         Thumbs: {
