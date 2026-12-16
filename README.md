@@ -14,11 +14,28 @@ Screenshots are saved as `screenshots/<date>/<provider>-run<run id>/<number>_<se
 
 No postcodes or addresses are used for Tesco Mobile.
 
-## Start it
+## Installation
 
-Double-click `run.bat` (first run installs everything), then open <http://127.0.0.1:5055>.
+A pull gives you the code only. The Python packages and the browser have to be installed once on each computer.
 
-Manual setup:
+### 1. Install these first
+
+* [Python 3](https://www.python.org/downloads/) (developed on 3.14). On Windows, tick **Add python.exe to PATH** in the installer.
+* [Git](https://git-scm.com/downloads).
+* [Google Chrome](https://www.google.com/chrome/). Several providers are set to capture with Chrome.
+
+### 2. Get the code
+
+```
+git clone https://github.com/ve-takshak/fdm_snapshot.git
+cd fdm_snapshot
+```
+
+### 3. Install and start
+
+**Windows, the easy way:** double-click `run.bat`. The first time it creates the virtual environment, installs the packages and the Playwright browser (this takes a few minutes), then starts the app.
+
+**Windows, by hand:**
 
 ```
 python -m venv .venv
@@ -26,6 +43,31 @@ python -m venv .venv
 .venv\Scripts\python -m playwright install chromium
 .venv\Scripts\python app.py
 ```
+
+**Mac / Linux** (day-to-day work is done on Windows):
+
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m playwright install --with-deps chromium
+.venv/bin/python app.py
+```
+
+Then open <http://127.0.0.1:5055>.
+
+### 4. After a later `git pull`
+
+1. Close the app (and make sure no run is going or paused).
+2. `git pull`
+3. If `requirements.txt` changed: `.venv\Scripts\python -m pip install -r requirements.txt`
+4. Start the app again.
+
+### Notes
+
+* If the first `run.bat` was interrupted (for example no internet), delete the `.venv` folder and run it again.
+* The URL lists, settings and run history are in `data/snapshoting.db`, which is tracked by git. If you have changed it locally, `git pull` may refuse to overwrite it; copy the file somewhere safe first.
+* Screenshots are not in git. They stay on the computer that took them.
+* Some sites check for bots. For those, untick **Hide the browser window** in the provider's settings, or use `start-chrome-for-tool.bat` and pass the check yourself.
 
 ## Using it
 
