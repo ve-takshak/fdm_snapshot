@@ -120,7 +120,12 @@ ARLO_PAGE_TYPES = {"standard": "Standard", "plans": "Plans page (billing + camer
                    "listing": "Product listing + products"}  # more are added as the capture steps for them are decided
 
 
+APPLE_PAGE_TYPES = {"standard": "Standard", "sliders": "Page + sliders", "listing": "Product listing + products"}  # more are added as the capture steps for them are decided
+
+
 def page_types(provider_key):
+    if provider_key == "apple":
+        return APPLE_PAGE_TYPES
     # Vodafone has the same four types as EE
     if provider_key == "tapo":
         return TAPO_PAGE_TYPES
@@ -365,6 +370,23 @@ PROVIDER_SEEDS = [
                 ("Doorbells", "https://www.arlo.com/en_gb/doorbells", "listing"),
                 ("Cameras", "https://www.arlo.com/en_gb/cameras", "listing"),
                 ("Bundles", "https://www.arlo.com/en_gb/bundles", "listing"),
+            ],
+        },
+    },
+    {
+        "key": "apple",
+        "name": "Apple",
+        "base_url": "https://www.apple.com/uk/",
+        "settings": {"browser_channel": "chrome", "export_products": "1"},
+        "groups": {
+            "General": [
+                ("Homepage", "https://www.apple.com/uk/", "standard"),
+                ("Home app", "https://www.apple.com/uk/home-app/", "sliders"),
+                ("Home accessories", "https://www.apple.com/uk/shop/home/accessories", "sliders"),
+            ],
+            "Shop & Products": [
+                ("Home security", "https://www.apple.com/uk/shop/home/accessories/home-security", "listing"),
+                ("Apple Home Collection", "https://www.apple.com/uk/shop/home/accessories/apple-home-collection", "listing"),
             ],
         },
     },

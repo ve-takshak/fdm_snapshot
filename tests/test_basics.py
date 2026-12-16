@@ -150,6 +150,34 @@ class BasicsTest(unittest.TestCase):
         urls = [{"name": "Homepage", "url": "https://www.arlo.com/en_gb/home", "page_type": "standard"}]
         self.assertEqual(len(get_provider("arlo").jobs(urls, {})), 1)
 
+    def test_apple_is_a_separate_provider(self):
+        from providers import get_provider
+        page = self.client.get("/provider/apple").get_data(as_text=True)
+        self.assertIn("https://www.apple.com/uk/", page)
+        self.assertIn("https://www.apple.com/uk/home-app/", page)
+        self.assertIn("https://www.apple.com/uk/shop/home/accessories", page)
+        self.assertEqual(list(db.page_types("apple")), ["standard", "sliders", "listing"])
+        listings = [{"name": n, "url": "https://www.apple.com/uk/shop/home/accessories/" + n, "page_type": "listing"}
+                    for n in ("home-security", "apple-home-collection")]
+        self.assertEqual(len(get_provider("apple").jobs(listings, {})), 1)   # one part, so products are not repeated
+        from providers.apple.pages import new_products
+        link = "https://www.apple.com/uk/shop/product/%s/a/x?fnode=1"
+        self.assertEqual([p for p, _ in new_products([link % "hsn72b", link % "hsn92b", link % "hsn72b"], set())],
+                         ["hsn72b", "hsn92b"])
+        self.assertEqual(new_products([link % "hsn72b"], {"hsn72b"}), [])
+        from providers.apple import export
+        row = export.build_row({"name": "LG Cam", "brand": "LG", "sku": "HSN72B/A", "price": 179.95,
+                                "crumbs": ["Home", "Home Accessories", "Home Security", "LG Cam"],
+                                "info": "Overview\nA camera.\nHighlights\n2.5K video.\nWhat’s in the Box\nPlate\nManual\nTech Specs\nx"},
+                               "Home security")
+        self.assertEqual((row["Manufacturer"], row["Product Category"], row["Standard Price"]),
+                         ("LG", "Home Security", "£179.95"))
+        self.assertEqual(row["Description"],
+                         "Product Description: A camera. || 2.5K video. || What's included: Plate, Manual")
+        urls = [{"name": "Homepage", "url": "https://www.apple.com/uk/", "page_type": "standard"}]
+        self.assertEqual(len(get_provider("apple").jobs(urls, {})), 1)
+        self.assertEqual(get_provider("apple").jobs(urls, {"pages": ["other"]}), [])
+
     def test_arlo_sheet_row(self):
         from providers.arlo import export
         data = {"name": "Arlo 2K Wireless Video Doorbell with Chime", "kit": "", "sku": "AVDK4001-100UKS",
