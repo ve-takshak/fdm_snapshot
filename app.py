@@ -548,14 +548,21 @@ def retry_step(run_id):
             "WHERE s.id=? AND s.run_id=? AND s.is_error=1", (shot_id, run_id)).fetchone()
         if not shot:
             abort(404)
-        prov = conn.execute("SELECT key FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
+        prov = conn.execute("SELECT key, base_url FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
+        all_urls = conn.execute("SELECT name, url FROM provider_urls WHERE provider_id=? ORDER BY id",
+                                (shot["provider_id"],)).fetchall()
         rows = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id",
                             (shot["provider_id"], shot["url"])).fetchall()
     # one URL can be listed several times (other colour / storage): the error label starts with the page name
     named = [r for r in rows if (shot["label"] or "").startswith(r["name"])]
     row = max(named, key=lambda r: len(r["name"])) if named else (rows[0] if rows else None)
     section = shot["section"]
-    if row and row["page_type"] in ("sim_only", "payg"):
+    home = next((u["name"] for u in all_urls
+                 if u["url"].split("#")[0].rstrip("/").lower() == prov["base_url"].split("#")[0].rstrip("/").lower()), None)
+    if section == "menu" and home:
+        # menus are captured with the homepage row of the URL list
+        options = {"sections": ["urls"], "pages": [home], "steps": ["menu"]}
+    elif row and row["page_type"] in ("sim_only", "payg"):
         # SIM only and PAYG error labels end with their step id, e.g. "[12m-family]" or "[offers]"; without one the page is redone
         step = re.search(r"\[([\w-]+)\]$", shot["label"] or "")
         options = {"sections": ["urls"], "pages": [row["name"]]}
@@ -577,8 +584,8 @@ def retry_step(run_id):
     elif not row and section == "urls" and "/products/" in (shot["url"] or ""):
         # a product page the run found by itself inside a collection: it is not in the URL list
         options = {"sections": ["urls"], "only_urls": [shot["url"]]}
-    elif section in ALL_SECTIONS and section != "urls":
-        options = {"sections": [section]}
+    elif section in ("homepage", "banners") and home:
+        options = {"sections": ["urls"], "pages": [home]}
     else:
         flash("This step cannot be retried on its own; start the page again from the provider page.", "error")
         return redirect(url_for("run_detail", run_id=run_id))

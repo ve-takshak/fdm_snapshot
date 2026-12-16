@@ -15,6 +15,7 @@ def _norm(url):
 
 class SiteProvider(BaseProvider):
     """Subclasses set the selectors for their site (and later add their own journeys)."""
+    sections = ["urls"]              # the homepage is a row of the URL list; its menus are captured with it
     menu_item_selector = ""          # top-level navigation items
     menu_link_selector = ":scope > a"
     carousel_selector = ""           # sliding banners
@@ -37,32 +38,27 @@ class SiteProvider(BaseProvider):
             job(ctx)
 
     def jobs(self, urls, options):
-        """The homepage (with its banners and menus), then one part per URL."""
-        sections = options.get("sections") or ALL_SECTIONS
-        base_url = options["base_url"]
-        parts = []
+        """One part per URL. The URL that is the site's homepage also gets its menus captured."""
+        if "urls" not in (options.get("sections") or self.sections):
+            return []
+        home = _norm(options.get("base_url") or "")
+        home_row = next((i for i, u in enumerate(urls) if _norm(u["url"]) == home), None)
+        steps = options.get("steps")  # e.g. ["basket"]: redo only those steps of a page
+        todo = [dict(u, steps=steps, homepage=i == home_row) for i, u in enumerate(urls)]
+        wanted = [n.strip().lower() for n in options.get("pages") or [] if n.strip()]
+        if wanted:
+            todo = [u for u in todo if u["name"].lower() in wanted]
+        limit = options.get("limit")
+        if limit:
+            todo = todo[: int(limit)]
 
-        def part(section, label, fn):
+        def part(u):
             def job(ctx):
                 ctx.consent_selector = self.consent_selector
-                self._guard(section, label, ctx, lambda: fn(ctx))
-            parts.append(job)
+                self._guard("urls", u["name"], ctx, lambda: self._url_page(ctx, u))
+            return job
 
-        if "homepage" in sections:
-            part("homepage", "Homepage", lambda ctx: self._homepage(ctx, base_url, sections))
-        if "urls" in sections:
-            todo = [u for u in urls if not ("homepage" in sections and _norm(u["url"]) == _norm(base_url))]
-            wanted = [n.strip().lower() for n in options.get("pages") or [] if n.strip()]
-            if wanted:
-                todo = [u for u in todo if u["name"].lower() in wanted]
-            limit = options.get("limit")
-            if limit:
-                todo = todo[: int(limit)]
-            steps = options.get("steps")  # e.g. ["basket"]: redo only those steps of a product page
-            for u in todo:
-                u = dict(u, steps=steps)
-                part("urls", u["name"], lambda ctx, u=u: self._url_page(ctx, u))
-        return parts
+        return [part(u) for u in todo]
 
     def _guard(self, section, label, ctx, fn):
         """Run one step; a failure is recorded and the run moves on."""
@@ -73,19 +69,7 @@ class SiteProvider(BaseProvider):
         except Exception as exc:
             ctx.record_error(label, section, exc)
 
-    # ---- homepage ------------------------------------------------------
-    def _homepage(self, ctx, base_url, sections):
-        status = ctx.goto(base_url, settle_ms=4000)
-        ctx.log(f"Homepage opened (HTTP {status})")
-        self._freeze_carousels(ctx)
-        single = self._open_accordions(ctx)
-        ctx.shot("homepage", "homepage", full_page=True)
-        self._accordion_sections(ctx, "homepage", single)
-        if "banners" in sections and ctx.setting_on("capture_banners"):
-            self._guard("banners", "homepage banners", ctx, lambda: self._banners(ctx, "homepage"))
-        if "menu" in sections and ctx.setting_on("capture_menu"):
-            self._guard("menu", "menus", ctx, lambda: self._menus(ctx))
-
+    # ---- menus (homepage) ---------------------------------------------
     def _menus(self, ctx):
         page = ctx.page
         page.evaluate("window.scrollTo(0, 0)")
@@ -245,6 +229,8 @@ class SiteProvider(BaseProvider):
                 self._accordion_sections(ctx, u["name"], single)
             elif single:
                 ctx.log(f"{u['name']}: separate accordion shots are switched off for this URL")
+        if u.get("homepage") and (want("page") or want("menu")) and ctx.setting_on("capture_menu"):
+            self._guard("menu", "menus", ctx, lambda: self._menus(ctx))
         if is_product and want("basket"):
             self._product_basket(ctx, u)  # last: it leaves the product page
 

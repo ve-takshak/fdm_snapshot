@@ -89,7 +89,7 @@ If two people changed the same provider and git reports a conflict, resolve it i
 
 ## Browsers per run
 
-Each browser captures one page of the URL list at a time (the homepage, with its banners and menus, counts as one page), taking the next page as soon as it is free. The steps within a page always run in one browser, in the same order.
+Each browser captures one page of the URL list at a time (the homepage, with its banners and menus, is one of them), taking the next page as soon as it is free. The steps within a page always run in one browser, in the same order.
 
 When the run ends, the screenshots are numbered in the order of the URL list, so `001`, `002` ... come out the same whatever the number of browsers. While a run is going they appear in the order they are taken.
 
@@ -121,19 +121,18 @@ The same URL can be listed several times with a different colour or storage; giv
 ```
 .venv\Scripts\python cli.py list
 .venv\Scripts\python cli.py run tesco
-.venv\Scripts\python cli.py run tesco --sections homepage,menu --headed
+.venv\Scripts\python cli.py run tesco --pages "Homepage" --headed
 .venv\Scripts\python cli.py run tesco --sections urls --limit 3
 .venv\Scripts\python cli.py run tesco --sections urls --pages "Sim only products,Clubcard"
 ```
 
-Sections: `homepage`, `banners`, `menu`, `urls`. Exit code 0 = done, 1 = partial, 2 = failed.
+Exit code 0 = done, 1 = partial, 2 = failed.
 
-## What each section captures (Tesco Mobile)
+## What is captured (Tesco Mobile)
 
-* **homepage** - full page, with the sliding banner reset to slide 1.
-* **banners** - every slide of each visible sliding banner, one screenshot per slide.
-* **menu** - each top navigation item hovered open (Phones, SIM only, Help, Business, Why Tesco Mobile).
-* **urls** - every enabled URL from the list, full page, with accordions expanded first (see below). Any sliding banner on a page is also captured slide by slide.
+Every enabled URL from the list, full page, with accordions expanded first (see below). Any sliding banner on a page is also captured slide by slide, one screenshot per slide.
+
+The homepage is a row of the list like the others (the row whose URL is the provider's website address). It also gets each top navigation item hovered open (Phones, SIM only, Help, Business, Why Tesco Mobile).
 
 ## Accordions
 

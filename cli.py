@@ -5,7 +5,6 @@ import sys
 import db
 import runner
 import thumbs
-from providers.common import ALL_SECTIONS
 
 
 def main():
@@ -16,7 +15,7 @@ def main():
     t.add_argument("--rebuild", action="store_true", help="regenerate thumbnails for all screenshots")
     r = sub.add_parser("run", help="run a capture")
     r.add_argument("provider")
-    r.add_argument("--sections", help=f"comma list of: {','.join(ALL_SECTIONS)}")
+    r.add_argument("--sections", help="what to capture: urls")
     r.add_argument("--pages", help='only these URL-list entries, by page name, e.g. "Sim only products,Clubcard"')
     r.add_argument("--name", default="", help="a label to tell this run apart in the lists")
     r.add_argument("--steps", help="only these steps. Product page: page,offers,prices,full,basket. "
@@ -47,7 +46,7 @@ def main():
     options = {}
     if args.sections:
         options["sections"] = [s.strip() for s in args.sections.split(",") if s.strip()]
-        bad = [s for s in options["sections"] if s not in ALL_SECTIONS]
+        bad = [s for s in options["sections"] if s != "urls"]
         if bad:
             print(f"Unknown section(s): {', '.join(bad)}")
             return 2

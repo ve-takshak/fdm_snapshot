@@ -986,8 +986,29 @@ class BasicsTest(unittest.TestCase):
         urls = [{"name": "A", "url": "https://x/a", "page_type": "standard"},
                 {"name": "B", "url": "https://x/b", "page_type": "standard"}]
         options = {"base_url": "https://x/"}
-        self.assertEqual(len(get_provider("tesco").jobs(urls, options)), 3)  # homepage + 2 pages
+        self.assertEqual(len(get_provider("tesco").jobs(urls, options)), 2)  # the homepage is one of the 2 rows
         self.assertEqual(len(get_provider("ee").jobs(urls, options)), 2)
+
+    def test_tesco_menus_are_captured_with_the_homepage_row(self):
+        from unittest import mock
+        from providers import get_provider
+        p = get_provider("tesco")
+        urls = [{"name": "A", "url": "https://x/a", "page_type": "standard"},
+                {"name": "Home", "url": "https://x/", "page_type": "standard"}]
+        for extra, menus, shots in (({}, 1, ["A", "Home"]), ({"pages": ["A"]}, 0, ["A"]),
+                                    ({"pages": ["Home"], "steps": ["menu"]}, 1, [])):
+            ctx = mock.MagicMock()
+            ctx.goto.return_value = 200
+            ctx.setting_on.return_value = True
+            with mock.patch.multiple(p, _menus=mock.DEFAULT, _banners=mock.DEFAULT, _freeze_carousels=mock.DEFAULT,
+                                     _open_accordions=mock.DEFAULT, _accordion_sections=mock.DEFAULT,
+                                     _open_filters=mock.DEFAULT, _listing_loaded=mock.DEFAULT,
+                                     _select_tab=mock.DEFAULT) as m:
+                for job in p.jobs(urls, {"base_url": "https://x/", **extra}):
+                    job(ctx)
+            self.assertEqual(m["_menus"].call_count, menus, extra)
+            self.assertEqual([c.args[0] for c in ctx.shot.call_args_list], shots, extra)
+            ctx.record_error.assert_not_called()
 
     def test_ee_is_a_separate_provider(self):
         with db.get_db() as conn:
