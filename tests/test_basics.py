@@ -128,6 +128,89 @@ class BasicsTest(unittest.TestCase):
         self.assertEqual(len(get_provider("simplisafe").jobs(urls, {})), 2)
         self.assertEqual(len(get_provider("simplisafe").jobs(urls, {"pages": ["other"]})), 1)
 
+    def test_arlo_is_a_separate_provider(self):
+        from providers import get_provider
+        page = self.client.get("/provider/arlo").get_data(as_text=True)
+        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "arlo")
+        listed = {url.replace("https://www.arlo.com/en_gb/", ""): kind
+                  for rows in seed["groups"].values() for _, url, kind in rows}
+        self.assertEqual(listed, {"home": "standard", "serviceplans": "plans", "bestsellers": "standard",
+                                  "offers": "standard", "outlet-store": "standard", "refer-a-friend": "standard",
+                                  "doorbells": "listing", "cameras": "listing", "bundles": "listing"})
+        for path in listed:
+            self.assertIn(f"https://www.arlo.com/en_gb/{path}", page)
+        self.assertEqual(list(db.page_types("arlo")), ["standard", "plans", "listing"])
+        from providers.arlo.pages import product_links
+        base = "https://www.arlo.com/en_gb/cameras/"
+        self.assertEqual(
+            product_links([base + "ultra?c=white&t=two.camera.kit", base + "ultra?c=white&t=two.camera.kit",
+                           base + "ultra?c=white&t=four.camera.kit", base + "ultra", base + "pro",
+                           "https://www.arlo.com/en_gb/bundles", "https://www.verisure.co.uk/"]),
+            [base + "ultra?c=white&t=two.camera.kit", base + "ultra?c=white&t=four.camera.kit", base + "pro"])
+        urls = [{"name": "Homepage", "url": "https://www.arlo.com/en_gb/home", "page_type": "standard"}]
+        self.assertEqual(len(get_provider("arlo").jobs(urls, {})), 1)
+
+    def test_arlo_sheet_row(self):
+        from providers.arlo import export
+        data = {"name": "Arlo 2K Wireless Video Doorbell with Chime", "kit": "", "sku": "AVDK4001-100UKS",
+                "status": "In Stock", "price": "£169.99 £82.99", "badge": "-50%",
+                "disclaimer": "The offer is valid while stocks last.", "signup": "Sign up and Save 10%",
+                "terms": "Only available to new customers. Manage your plan at my.arlo.com",
+                "plans": [{"title": "Secure Lite Monthly", "price": "£4.99/month", "note": "1 month free"}],
+                "description": "Keep your front door secure.", "highlights": [], "included": ["1x Chime", "1x Screw Kit"]}
+        row = export.build_row(data, "https://www.arlo.com/en_gb/doorbells/x")
+        self.assertEqual(row["Model Name (SKU)"], "AVDK4001-100UKS")
+        self.assertEqual(row["Product Category"], "Video Doorbell")
+        self.assertEqual((row["Promotional Price"], row["Standard Price"]), ("£82.99", "£169.99"))
+        self.assertEqual(row["Promotion"], "Save 50% || The offer is valid while stocks last. || Sign up and Save 10% || "
+                         "Secure Plans options: Secure Lite Monthly £4.99/month, 1 month free. "
+                         "Only available to new customers. Manage your plan at my.arlo.com")
+        self.assertEqual(row["Description"], "Product Description: Keep your front door secure. || "
+                         "What's included: 1x Chime, 1x Screw Kit")
+        kit = export.build_row(dict(data, name="Arlo Ultra 3", kit="4 Camera Kit", status="Out of Stock"),
+                               "https://www.arlo.com/en_gb/cameras/x")
+        self.assertEqual(kit["Product Name"], "Arlo Ultra 3 - 4 Camera Kit")
+        self.assertEqual(kit["Promotional Price"], "Out of stock")
+
+    def test_arlo_sheet_follows_screenshot_order(self):
+        import csv
+        import tempfile
+        from providers.arlo import export
+        out = tempfile.mkdtemp()
+
+        def add(name, job):
+            row = export.build_row({"name": name, "sku": name.upper(), "price": "£10.00"}, "https://x/en_gb/cameras/p")
+            export.write_row(out, row, job=job, earliest=True)
+
+        # two browsers: Cameras (page 2 of the list) gets to the starter kit before Doorbells (page 1) does
+        add("Ultra", 2)
+        add("Starter kit", 2)
+        add("Doorbell 2K", 1)
+        add("Starter kit", 1)
+        add("Doorbell FHD", 1)
+        add("Pro 6", 2)
+        with open(os.path.join(out, "products.csv"), encoding="utf-8-sig", newline="") as f:
+            names = [r["Product Name"] for r in csv.DictReader(f)]
+        self.assertEqual(names, ["Doorbell 2K", "Starter kit", "Doorbell FHD", "Ultra", "Pro 6"])
+
+    def test_run_left_paused_by_an_app_restart_can_be_cancelled(self):
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='arlo'").fetchone()[0]
+            run_id = conn.execute(
+                "INSERT INTO runs (provider_id, started_at, status, folder, options, run_date, pid, paused) "
+                "VALUES (?,?,'running','','{}','2026-12-16',?,1)", (pid, db.utcnow(), 0)).lastrowid
+        try:
+            page = self.client.post(f"/runs/{run_id}/resume", follow_redirects=True).get_data(as_text=True)
+            self.assertIn("it cannot be resumed", page)
+            page = self.client.post(f"/runs/{run_id}/cancel", follow_redirects=True).get_data(as_text=True)
+            self.assertIn("Run cancelled", page)
+            with db.get_db() as conn:
+                row = conn.execute("SELECT status, paused FROM runs WHERE id=?", (run_id,)).fetchone()
+            self.assertEqual((row["status"], row["paused"]), ("cancelled", 0))
+        finally:
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM runs WHERE id=?", (run_id,))
+
     def test_simplisafe_sheet_row(self):
         from providers.simplisafe import export
         data = {"name": "Entry Sensor", "card": "Entry Sensor\nProtects doors\n£14.99\nSee details\nAdd to cart",

@@ -116,6 +116,10 @@ SKY_PAGE_TYPES = {"standard": "Standard", "tabs_buy": "Tabs + buy + basket",
                   "deals_tab": "Deals page (Smart Home tab)"}
 
 
+ARLO_PAGE_TYPES = {"standard": "Standard", "plans": "Plans page (billing + camera options)",
+                   "listing": "Product listing + products"}  # more are added as the capture steps for them are decided
+
+
 def page_types(provider_key):
     # Vodafone has the same four types as EE
     if provider_key == "tapo":
@@ -124,6 +128,8 @@ def page_types(provider_key):
         return SIMPLISAFE_PAGE_TYPES
     if provider_key == "sky":
         return SKY_PAGE_TYPES
+    if provider_key == "arlo":
+        return ARLO_PAGE_TYPES
     return EE_PAGE_TYPES if provider_key in ("ee", "vodafone") else PAGE_TYPES
 
 
@@ -339,6 +345,28 @@ PROVIDER_SEEDS = [
             ("Store locator", "https://www.sky.com/shop/store-locator", "standard"),
             ("Sky Protect (insurance)", "https://www.sky.com/protect?irct=global_nav_l1-insurance", "standard"),
         ]},
+    },
+    {
+        "key": "arlo",
+        "name": "Arlo",
+        "base_url": "https://www.arlo.com/en_gb/home",
+        # the site's Cloudflare check stops a hidden browser, so the window is shown
+        "settings": {"browser_channel": "chrome", "headless": "0", "export_products": "1"},
+        "groups": {
+            "General": [
+                ("Homepage", "https://www.arlo.com/en_gb/home", "standard"),
+                ("Service plans", "https://www.arlo.com/en_gb/serviceplans", "plans"),
+                ("Bestsellers", "https://www.arlo.com/en_gb/bestsellers", "standard"),
+                ("Offers", "https://www.arlo.com/en_gb/offers", "standard"),
+                ("Outlet store", "https://www.arlo.com/en_gb/outlet-store", "standard"),
+                ("Refer a friend", "https://www.arlo.com/en_gb/refer-a-friend", "standard"),
+            ],
+            "Shop & Products": [
+                ("Doorbells", "https://www.arlo.com/en_gb/doorbells", "listing"),
+                ("Cameras", "https://www.arlo.com/en_gb/cameras", "listing"),
+                ("Bundles", "https://www.arlo.com/en_gb/bundles", "listing"),
+            ],
+        },
     },
 ]
 

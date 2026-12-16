@@ -115,6 +115,29 @@ def cancel_run(run_id):
     return False
 
 
+def orphaned(run):
+    """True for a run that is marked as going but that nothing is working on any more: the app process it
+    belonged to was closed or restarted."""
+    if run is None or run["status"] not in ("queued", "running"):
+        return False
+    if run["pid"] == os.getpid():
+        t = _threads.get(run["id"])
+        return t is None or not t.is_alive()
+    return not db._process_alive(run["pid"])
+
+
+def close_orphan(run_id):
+    """Mark such a run as cancelled; its screenshots stay. Returns False if the run is not one."""
+    with _start_lock, db.get_db() as conn:
+        if not orphaned(conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()):
+            return False
+        conn.execute(
+            "UPDATE runs SET status='cancelled', paused=0, finished_at=?, log = log || ? WHERE id=?",
+            (db.utcnow(), f"[{db.utcnow()}] [WARNING] Cancelled: the app was restarted while this run was going\n",
+             run_id))
+    return True
+
+
 def set_paused(run_id, paused):
     """Pause or resume a run of this app session. The browsers stop (or carry on) at their next step."""
     gate = _gates.get(run_id)
@@ -263,7 +286,9 @@ def _execute(run_id, override_options=None, resume=False):
                         ctx.seq = first_seq
                         ctx.report = lambda *step: save_progress(own, progress.step, *step)
                         # Quick availability check so a dead site is reported as such, not as 20 errors.
-                        ctx.check_site_available(prov["base_url"])
+                        ctx.site_check = provider.site_check
+                        if provider.site_check:
+                            ctx.check_site_available(prov["base_url"])
                         warm_up = number > 1
                         while not (cancelled.is_set() or abort.is_set()):
                             with lock:

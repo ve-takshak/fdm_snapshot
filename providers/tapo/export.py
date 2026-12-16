@@ -143,11 +143,22 @@ def _sort_sheet(out_dir):
             writer.writerows(ranked)
 
 
-def write_row(out_dir, row, file_name=FILE_NAME, job=None):
+def _place(out_dir, row, job):
+    """Record where the row's screenshot comes, and put the sheet in that order."""
+    order = _order_of(out_dir)
+    order[_order_key(row)] = [job, next(_TICKS)]
+    with open(os.path.join(out_dir, ORDER_FILE), "w", encoding="utf-8") as f:
+        json.dump(order, f)
+    _sort_sheet(out_dir)
+
+
+def write_row(out_dir, row, file_name=FILE_NAME, job=None, earliest=False):
     """Add the row to the run's CSV (created with its header first). A product already in it is not added again.
 
     job: the position of the page being captured in the run's list. A row given one is put in the sheet at
     the place its screenshot has; a row without it (a tp-link.com lookup) goes after those.
+    earliest: a product that is in the sheet already, but is now met on a page earlier in the list (another
+    browser got to it first), moves up to that page's place.
     """
     path = os.path.join(out_dir, file_name)
     key = (row["Model Name (SKU)"], row["Product Name"])
@@ -158,6 +169,10 @@ def write_row(out_dir, row, file_name=FILE_NAME, job=None):
                 with open(path, newline="", encoding="utf-8-sig") as f:
                     _SEEN[path] = {(r.get("Model Name (SKU)"), r.get("Product Name")) for r in csv.DictReader(f)}
         if key in _SEEN[path]:
+            if earliest and job is not None and file_name == FILE_NAME:
+                placed = _order_of(out_dir).get(_order_key(row))
+                if placed and job < placed[0]:
+                    _place(out_dir, row, job)
             return False
         new = not os.path.exists(path)
         # a byte order mark so Excel shows pound signs and symbols right
@@ -168,11 +183,7 @@ def write_row(out_dir, row, file_name=FILE_NAME, job=None):
             writer.writerow(row)
         _SEEN[path].add(key)
         if job is not None and file_name == FILE_NAME:
-            order = _order_of(out_dir)
-            order[_order_key(row)] = [job, next(_TICKS)]
-            with open(os.path.join(out_dir, ORDER_FILE), "w", encoding="utf-8") as f:
-                json.dump(order, f)
-            _sort_sheet(out_dir)
+            _place(out_dir, row, job)
         return True
 
 

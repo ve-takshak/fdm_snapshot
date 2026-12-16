@@ -759,7 +759,13 @@ def run_resume(run_id):
     if runner.set_paused(run_id, False):
         flash("Resumed.", "ok")
     else:
-        flash("That run is not active in this app session.", "error")
+        with db.get_db() as conn:
+            run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+        if runner.orphaned(run):
+            flash("The app was restarted while this run was going, so its browsers are gone and it cannot be resumed. "
+                  "Press Cancel run to close it (the screenshots are kept), then start a new run.", "error")
+        else:
+            flash("That run is not active in this app session.", "error")
     return redirect(url_for("run_detail", run_id=run_id))
 
 
@@ -767,6 +773,8 @@ def run_resume(run_id):
 def run_cancel(run_id):
     if runner.cancel_run(run_id):
         flash("Cancelling after the current step.", "ok")
+    elif runner.close_orphan(run_id):
+        flash("Run cancelled. Its screenshots are kept.", "ok")
     else:
         flash("That run is not active in this app session.", "error")
     return redirect(url_for("run_detail", run_id=run_id))

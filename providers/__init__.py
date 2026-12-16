@@ -1,4 +1,5 @@
 """Provider registry: add a new provider class here and a seed entry in db.PROVIDER_SEEDS."""
+from .arlo import ArloProvider
 from .ee import EEProvider
 from .simplisafe import SimpliSafeProvider
 from .sky import SkyProvider
@@ -13,6 +14,7 @@ PROVIDERS = {
     "tapo": TapoProvider,
     "simplisafe": SimpliSafeProvider,
     "sky": SkyProvider,
+    "arlo": ArloProvider,
 }
 
 

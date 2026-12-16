@@ -57,6 +57,8 @@ class CaptureContext:
         self.frame_hide_css = ""    # what floats over the page (sticky header) while those frames are captured
         self.report = None          # set by the runner: (part, done, total, text) for the progress bar
         self.subfolder = ""         # screenshots go into this folder of the run (Tapo: one per collection)
+        self.site_check = True      # after repeated errors, ask the site whether it is up (off for sites that refuse that)
+        self.label_prefix = ""      # put in front of every screenshot's name, e.g. the page it was taken on
         self.shot_count = 0
         self.error_count = 0
         self._consecutive_errors = 0
@@ -148,10 +150,16 @@ class CaptureContext:
         self.seq = next(self.counter) if self.counter else self.seq + 1
         return self.seq
 
+    def _full_label(self, label):
+        prefix = self.label_prefix
+        if not prefix or str(label).lower().startswith(prefix.lower()):
+            return label
+        return f"{prefix} - {label}"
+
     def _next_name(self, section, label, error=False):
         self.take_seq()
         tag = "ERROR" if error else section
-        name = f"{self.seq:03d}_{tag}_{slugify(label)}.png"
+        name = f"{self.seq:03d}_{tag}_{slugify(label, 110 if self.label_prefix else 60)}.png"
         if self.subfolder:
             os.makedirs(os.path.join(self.out_dir, self.subfolder), exist_ok=True)
             name = f"{self.subfolder}/{name}"
@@ -160,6 +168,7 @@ class CaptureContext:
     def shot(self, label, section, full_page=True, locator=None, url=None, clip=None):
         """Save a screenshot and record it. Returns the filename."""
         self.check_cancel()
+        label = self._full_label(label)
         name = self._next_name(section, label)
         path = os.path.join(self.out_dir, name)
         if locator is not None:
@@ -167,7 +176,7 @@ class CaptureContext:
             locator.screenshot(path=path, timeout=15000)
         elif clip is not None:
             # a full-width slice of the page (x, y, width, height in page coordinates)
-            self.page.screenshot(path=path, full_page=True, clip=clip, timeout=30000)
+            self.page.screenshot(path=path, full_page=full_page, clip=clip, timeout=30000)
         else:
             if full_page:
                 self.prepare_full_page()
@@ -262,6 +271,7 @@ class CaptureContext:
         """
         if isinstance(exc, RunCancelled):
             raise exc
+        label = self._full_label(label)
         self.error_count += 1
         self._consecutive_errors += 1
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
@@ -278,7 +288,7 @@ class CaptureContext:
             self.record_shot(self.seq, name, label, section, url or self.page.url, True)
         except Exception:
             pass
-        if self._consecutive_errors >= 5:
+        if self._consecutive_errors >= 5 and self.site_check:
             self.check_site_available()
             self._consecutive_errors = 0
 
@@ -302,6 +312,7 @@ class BaseProvider:
     sections = None          # the "Start a capture" choices; None = all of them
     product_options = True   # the Accordion, Slider, Check type, Colour and Storage columns
     sheet_lookup = False     # the run's products sheet can be compared with an older one (see providers/tapo)
+    site_check = True        # ask the site whether it is up, without a browser page (False for sites that refuse that)
 
     consent_selector = "#onetrust-accept-btn-handler"
 
