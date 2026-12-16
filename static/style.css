@@ -637,25 +637,50 @@ a.badge:hover { filter: brightness(.95); text-decoration: underline; }
 .center { text-align: center; }
 
 /* Settings page compact 2-column layout */
-.settings-grid {
+.settings-page { max-width: 1040px; margin: 0 auto; }
+.settings-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  max-width: 920px;
-  align-items: start;
+  margin-top: 20px;
 }
-@media (max-width: 820px) {
-  .settings-grid { grid-template-columns: 1fr; }
-}
-.settings-card { margin-bottom: 0; padding: 16px 18px; }
-.settings-desc { margin: 0 0 14px; font-size: 13px; line-height: 1.45; }
-.settings-inline-form {
+.settings-row {
   display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 18px;
 }
-.settings-inline-form .inline-field { margin: 0; min-width: 150px; }
+.settings-control { display: flex; flex-direction: column; flex: 1; }
+.settings-control > form:last-child, .settings-control > .thumb-actions { margin-top: auto; }
+.settings-control button.primary { width: 100%; justify-content: center; }
+.settings-info h2 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.settings-info p { margin: 0; font-size: 13px; line-height: 1.5; color: #64748b; }
+@media (max-width: 960px) {
+  .settings-cards { grid-template-columns: 1fr; }
+}
+.settings-inline-form .inline-field { margin: 0 0 16px; }
+.settings-inline-form .inline-field select { width: 100%; }
+.settings-inline-form button.primary { margin-top: auto; }
+.settings-version {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-version .tm-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #64748b;
+}
 .thumb-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -728,3 +753,4 @@ a.badge:hover { filter: brightness(.95); text-decoration: underline; }
 .sheet-fold > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 #sheet h3 { margin: 18px 0 6px; font-size: 15px; }
 #sheet details { margin: 10px 0; }
+#thumb-error:empty { display: none; }

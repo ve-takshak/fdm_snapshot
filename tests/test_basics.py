@@ -108,6 +108,47 @@ class BasicsTest(unittest.TestCase):
             write(original)
             db.init_db()
 
+    def test_check_for_updates(self):
+        import subprocess
+        import updater
+        root = tempfile.mkdtemp(dir=self.tmp)
+        remote, author, user = (os.path.join(root, n) for n in ("remote.git", "author", "user"))
+
+        def git(folder, *args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t.test", "-c", "commit.gpgsign=false",
+                            *args], cwd=folder, check=True, capture_output=True)
+
+        def publish(text):
+            with open(os.path.join(author, "a.txt"), "w") as f:
+                f.write(text)
+            git(author, "add", "a.txt")
+            git(author, "commit", "-m", text)
+            git(author, "push", "origin", "main")
+
+        def read():
+            with open(os.path.join(user, "a.txt")) as f:
+                return f.read()
+
+        git(root, "init", "--bare", "-b", "main", remote)
+        git(root, "clone", remote, author)
+        git(author, "checkout", "-B", "main")
+        publish("one")
+        git(root, "clone", remote, user)
+        self.assertEqual(updater.update(user), "Already up to date.")
+        publish("two")
+        self.assertIn("Updated (1 new commit)", updater.update(user))
+        self.assertEqual(read(), "two")
+        # an uncommitted edit to a file the update changes is left alone
+        with open(os.path.join(user, "a.txt"), "w") as f:
+            f.write("mine")
+        publish("three")
+        with self.assertRaisesRegex(updater.UpdateError, "a.txt"):
+            updater.update(user)
+        self.assertEqual(read(), "mine")
+        git(user, "checkout", "-b", "other")
+        with self.assertRaisesRegex(updater.UpdateError, "branch"):
+            updater.update(user)
+
     def test_no_address_or_postcode_tables(self):
         with db.get_db() as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}

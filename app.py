@@ -13,6 +13,7 @@ import db
 import progress
 import runner
 import thumbs
+import updater
 import url_list
 from providers import get_provider
 from providers.common import ALL_SECTIONS
@@ -123,7 +124,21 @@ def settings():
         browsers = db.get_browser_count(conn)
     return render_template("settings.html", browsers=browsers, browsers_min=db.BROWSERS_MIN,
                            browsers_max=db.BROWSERS_MAX, browsers_default=db.BROWSERS_DEFAULT,
-                           thumb_status=thumbs.get_status())
+                           thumb_status=thumbs.get_status(), version=updater.version())
+
+
+@app.route("/settings/update", methods=["POST"])
+def settings_update():
+    with db.get_db() as conn:
+        active = conn.execute("SELECT id FROM runs WHERE status IN ('queued','running')").fetchone()
+    if active:
+        flash(f"Run #{active['id']} is still going (or paused). Update after it has finished.", "error")
+    else:
+        try:
+            flash(updater.update(), "ok")
+        except updater.UpdateError as exc:
+            flash(str(exc), "error")
+    return redirect(url_for("settings"))
 
 
 @app.route("/settings/thumbs/start", methods=["POST"])

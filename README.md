@@ -62,6 +62,8 @@ Then open <http://127.0.0.1:5055>.
 3. If `requirements.txt` changed: `.venv\Scripts\python -m pip install -r requirements.txt`
 4. Start the app again.
 
+Or, instead of steps 2 and 3: open **Settings** in the app, click **Check for updates**, then close the app and start it again.
+
 ### Notes
 
 * If the first `run.bat` was interrupted (for example no internet), delete the `.venv` folder and run it again.
