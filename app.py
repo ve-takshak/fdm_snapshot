@@ -8,6 +8,7 @@ import zipfile
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, url_for)
 
+import config_files
 import db
 import progress
 import runner
@@ -81,12 +82,42 @@ def _checked(name):
     return "1" if request.form.get(name) else "0"
 
 
+@app.before_request
+def load_pulled_config():
+    """A git pull while the app is open: load the new files first, so a save cannot write old data over them."""
+    if request.method != "POST" or request.endpoint not in ("settings", "provider_detail", "save_urls", "import_urls"):
+        return None
+    key = (request.view_args or {}).get("key")
+    name = f"providers/{key}.json" if key else config_files.APP
+    loaded = []
+    with db.get_db() as conn:
+        config_files.sync(conn, loaded)
+    if name not in loaded:
+        return None
+    message = f"config/{name} was changed outside the app (a git pull?). The new version is loaded: check it, then save again."
+    flash(message, "error")
+    if request.endpoint == "save_urls":
+        return jsonify(ok=False, error=message), 409
+    if request.endpoint == "settings":
+        return redirect(url_for("settings"))
+    return redirect(url_for("provider_detail", key=key))
+
+
+@app.errorhandler(config_files.ConfigFileError)
+def config_file_error(exc):
+    if request.endpoint == "save_urls":
+        return jsonify(ok=False, error=str(exc)), 400
+    flash(str(exc), "error")
+    return redirect(request.referrer or url_for("dashboard"))
+
+
 # ---- settings shared by every provider -------------------------------------
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     with db.get_db() as conn:
         if request.method == "POST":
             db.set_browser_count(conn, request.form.get("browsers", ""))
+            config_files.save_app(conn)
             flash(f"Saved: {db.get_browser_count(conn)} browser(s) per run.", "ok")
             return redirect(url_for("settings"))
         browsers = db.get_browser_count(conn)
@@ -210,6 +241,7 @@ def provider_detail(key):
                                    request.form.get("tplink_url", "").strip()[:300] or db.DEFAULT_SETTINGS["tplink_url"])
                 days = request.form.get("retention_days", "0").strip()
                 db.set_setting(conn, pid, "retention_days", days if days.isdigit() else "0")
+                config_files.save_provider(conn, pid)
                 flash("Settings saved.", "ok")
             return redirect(url_for("provider_detail", key=key) + "#settings")
         db.default_group_id(conn, pid)  # there is always a group to add rows to
@@ -253,7 +285,9 @@ def save_urls(key):
     """The Save button of the URL list: groups, rows, their order and deletions, all at once."""
     try:
         with db.get_db() as conn:  # not committed if anything is rejected
-            url_list.save_layout(conn, _provider_or_404(conn, key)["id"], request.get_json(silent=True))
+            pid = _provider_or_404(conn, key)["id"]
+            url_list.save_layout(conn, pid, request.get_json(silent=True))
+            config_files.save_provider(conn, pid)
     except ValueError as exc:
         return jsonify(ok=False, error=str(exc)), 400
     flash("URL list saved.", "ok")
@@ -275,6 +309,7 @@ def import_urls(key, group_id):
             rows, repeated = url_list.parse_file(upload.filename, upload.read(), key)
             replace = request.form.get("mode") == "replace"
             added, existing = url_list.import_rows(conn, pid, group_id, rows, replace)
+            config_files.save_provider(conn, pid)
         msg = f'{"Replaced" if replace else "Added to"} "{group["name"]}": {added} URL(s) imported.'
         if repeated + existing:
             msg += f" {repeated + existing} duplicate row(s) skipped."

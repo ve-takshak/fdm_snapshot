@@ -1,0 +1,59 @@
+{
+  "name": "Sky",
+  "base_url": "https://www.sky.com/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "0",
+    "capture_menu": "0",
+    "export_campaign": "30% off Smart Home Plan - Diamond VIP Offer || 20% off Smart Home Plan - VIP Offer **Note - These offers are valid only for Diamond VIP or VIP customers with Sky Full Fibre 100+ or the Sky Hub 6+ - Offers.",
+    "export_products": "1",
+    "headless": "1",
+    "own_browser_url": "",
+    "retention_days": "0",
+    "tplink_lookup": "1",
+    "tplink_url": "https://www.tp-link.com/uk/"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://www.sky.com/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Smart home",
+          "url": "https://www.sky.com/smart-home?irct=global_nav_l1-smarthome",
+          "page_type": "standard"
+        },
+        {
+          "name": "Video doorbell",
+          "url": "https://www.sky.com/smart-home/video-doorbell?irct=global_nav_l2_smarthome-smart-tech",
+          "page_type": "tabs_buy"
+        },
+        {
+          "name": "Smart home deals",
+          "url": "https://www.sky.com/deals?irct=global_nav_l2_smarthome-deals",
+          "page_type": "deals_tab"
+        },
+        {
+          "name": "Smart tech help",
+          "url": "https://www.sky.com/help/sky-smart-home-nav?irct=nav_quick_link_smart_home_p1-smart-tech-help",
+          "page_type": "standard"
+        },
+        {
+          "name": "Store locator",
+          "url": "https://www.sky.com/shop/store-locator",
+          "page_type": "standard"
+        },
+        {
+          "name": "Sky Protect (insurance)",
+          "url": "https://www.sky.com/protect?irct=global_nav_l1-insurance",
+          "page_type": "standard"
+        }
+      ]
+    }
+  ]
+}

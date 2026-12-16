@@ -1,0 +1,200 @@
+{
+  "name": "Vodafone",
+  "base_url": "https://www.vodafone.co.uk/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "1",
+    "capture_menu": "1",
+    "headless": "1",
+    "retention_days": "0"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://www.vodafone.co.uk/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Deals and offers",
+          "url": "https://www.vodafone.co.uk/mobile/deals-and-offers",
+          "page_type": "standard"
+        },
+        {
+          "name": "Mobile page",
+          "url": "https://www.vodafone.co.uk/mobile",
+          "page_type": "standard"
+        },
+        {
+          "name": "SIM only",
+          "url": "https://www.vodafone.co.uk/sim-only",
+          "page_type": "standard"
+        },
+        {
+          "name": "Best SIM only deals",
+          "url": "https://www.vodafone.co.uk/sim-only/best-sim-only-deals",
+          "page_type": "sim_only"
+        },
+        {
+          "name": "Vodafone Basics",
+          "url": "https://www.vodafone.co.uk/sim-only/vodafone-basics",
+          "page_type": "sim_only"
+        },
+        {
+          "name": "Data only SIM",
+          "url": "https://www.vodafone.co.uk/data-only-sim",
+          "page_type": "standard"
+        },
+        {
+          "name": "Broadband and SIM only deals",
+          "url": "https://www.vodafone.co.uk/broadband-sim-only-deals",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay monthly terms",
+          "url": "https://www.vodafone.co.uk/terms-and-conditions/mobile/pay-monthly",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay as you go SIM",
+          "url": "https://www.vodafone.co.uk/sim-only/pay-as-you-go-sim",
+          "page_type": "standard"
+        },
+        {
+          "name": "Free SIM campaign",
+          "url": "https://freesim.vodafone.co.uk/check-out-payasyougo-campaign",
+          "page_type": "standard"
+        },
+        {
+          "name": "Mobile extras",
+          "url": "https://www.vodafone.co.uk/mobile/extras",
+          "page_type": "standard"
+        },
+        {
+          "name": "Network",
+          "url": "https://www.vodafone.co.uk/network",
+          "page_type": "standard"
+        },
+        {
+          "name": "Coverage map",
+          "url": "https://www.vodafone.co.uk/network/coverage-map",
+          "page_type": "standard"
+        },
+        {
+          "name": "Content control help",
+          "url": "https://www.vodafone.co.uk/help/account/content-control",
+          "page_type": "standard"
+        },
+        {
+          "name": "Secure Net",
+          "url": "https://www.vodafone.co.uk/network/securenet",
+          "page_type": "standard"
+        },
+        {
+          "name": "VeryMe Rewards",
+          "url": "https://www.vodafone.co.uk/my-vodafone-account/my-vodafone-app/vodafone-veryme-rewards",
+          "page_type": "standard"
+        },
+        {
+          "name": "Music TV and sport",
+          "url": "https://www.vodafone.co.uk/mobile/music-tv-and-sport",
+          "page_type": "standard"
+        },
+        {
+          "name": "All for you",
+          "url": "https://www.vodafone.co.uk/all-for-you",
+          "page_type": "standard"
+        },
+        {
+          "name": "Global roaming",
+          "url": "https://www.vodafone.co.uk/mobile/global-roaming",
+          "page_type": "standard"
+        },
+        {
+          "name": "My Vodafone app",
+          "url": "https://www.vodafone.co.uk/my-vodafone-account/my-vodafone-app",
+          "page_type": "standard"
+        },
+        {
+          "name": "New phones",
+          "url": "https://www.vodafone.co.uk/mobile/new-phones",
+          "page_type": "standard"
+        },
+        {
+          "name": "Apple Watch",
+          "url": "https://www.vodafone.co.uk/mobile/brands/apple/apple-watch",
+          "page_type": "standard"
+        },
+        {
+          "name": "iPads and tablets",
+          "url": "https://www.vodafone.co.uk/mobile/ipads-and-tablets",
+          "page_type": "standard"
+        },
+        {
+          "name": "Mobile broadband tablets",
+          "url": "https://www.vodafone.co.uk/mobile-broadband/tablets",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay as you go",
+          "url": "https://www.vodafone.co.uk/mobile/pay-as-you-go",
+          "page_type": "standard"
+        },
+        {
+          "name": "Family",
+          "url": "https://www.vodafone.co.uk/family",
+          "page_type": "standard"
+        },
+        {
+          "name": "Price changes",
+          "url": "https://www.vodafone.co.uk/pricechanges",
+          "page_type": "standard"
+        },
+        {
+          "name": "Terms and conditions",
+          "url": "https://www.vodafone.co.uk/terms-and-conditions",
+          "page_type": "standard"
+        },
+        {
+          "name": "Offer terms",
+          "url": "https://www.vodafone.co.uk/terms-and-conditions/mobile/offers",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Shop & Products",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Pay monthly phones",
+          "url": "https://www.vodafone.co.uk/mobile/pay-monthly-contracts",
+          "page_type": "list"
+        },
+        {
+          "name": "Apple phones",
+          "url": "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/apple",
+          "page_type": "list"
+        },
+        {
+          "name": "iPhone 17",
+          "url": "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/apple/iphone-17",
+          "page_type": "product"
+        },
+        {
+          "name": "Samsung phones",
+          "url": "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/samsung",
+          "page_type": "list"
+        },
+        {
+          "name": "Galaxy S26",
+          "url": "https://www.vodafone.co.uk/mobile/pay-monthly-contracts/samsung/galaxy-s26",
+          "page_type": "product"
+        }
+      ]
+    }
+  ]
+}

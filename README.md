@@ -65,9 +65,18 @@ Then open <http://127.0.0.1:5055>.
 ### Notes
 
 * If the first `run.bat` was interrupted (for example no internet), delete the `.venv` folder and run it again.
-* The URL lists, settings and run history are in `data/snapshoting.db`, which is tracked by git. If you have changed it locally, `git pull` may refuse to overwrite it; copy the file somewhere safe first.
+* The URL lists and settings are in `config/` (see below) and come with the code. Run history is in `data/snapshoting.db`, which is not in git: each computer has its own, created on first start.
 * Screenshots are not in git. They stay on the computer that took them.
 * Some sites check for bots. For those, untick **Hide the browser window** in the provider's settings, or use `start-chrome-for-tool.bat` and pass the check yourself.
+
+## Where URLs and settings are kept
+
+* `config/providers/<key>.json` - one file per provider: its name, settings, URL groups and URLs.
+* `config/app.json` - settings shared by every provider (browsers per run).
+
+These files are tracked by git. Changing a URL or a setting in the app writes the file, so to give the change to everyone, commit and push the file. After a `git pull`, the changed files are loaded into your database when the app starts; run history is not touched. **The file wins:** a change of yours that you did not commit is replaced if the same provider's file arrives changed.
+
+If two people changed the same provider and git reports a conflict, resolve it in the JSON file as with code. A file that is not valid JSON is not loaded and not written to until it is fixed.
 
 ## Using it
 
@@ -200,16 +209,16 @@ If a step fails, the run page shows a "Failed steps" box with a "Retry this step
 
 ## Adding another provider
 
-1. Put its URL sheet in `docs/` (columns `PAGES`, `URL`) and add an entry to `PROVIDER_SEEDS` in `db.py`.
+1. Add `config/providers/<key>.json` with its name, `base_url`, settings and URL groups (copy an existing file).
 2. Add a class in `providers/` that subclasses `SiteProvider` (set the menu and carousel selectors, add any journeys) and register it in `providers/__init__.py`.
 
 A `SiteProvider` can use several browsers without extra work. A provider with its own flow should implement `jobs()` (see `providers/base.py`): the run as a list of parts that don't depend on each other. Without it, its runs use one browser.
 
-The seed is only read when the provider is missing from the database; after that, edit URLs in the UI.
+The file is loaded on the next start of the app; after that, URLs can be edited in the UI.
 
 ## Files
 
-`app.py` web UI - `runner.py` background runs - `cli.py` command line - `db.py` SQLite and seeding -
+`app.py` web UI - `runner.py` background runs - `cli.py` command line - `db.py` SQLite - `config_files.py` loads and saves `config/` -
 `providers/base.py` screenshot helpers - `providers/urlbar.py` the bar with the page URL across the top of every screenshot (needs Pillow) - `providers/common.py` shared page capture - `providers/tesco/` Tesco Mobile.
 
 ## EE Limited

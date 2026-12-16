@@ -1,0 +1,135 @@
+{
+  "name": "EE Limited",
+  "base_url": "https://ee.co.uk/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "1",
+    "capture_menu": "1",
+    "headless": "1",
+    "retention_days": "0"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://ee.co.uk/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Mobile page",
+          "url": "https://ee.co.uk/mobile",
+          "page_type": "standard"
+        },
+        {
+          "name": "EE One",
+          "url": "https://ee.co.uk/ee-one",
+          "page_type": "standard"
+        },
+        {
+          "name": "SIM only contracts",
+          "url": "https://ee.co.uk/mobile/sim-only-deals",
+          "page_type": "sim_only"
+        },
+        {
+          "name": "Safer SIMs",
+          "url": "https://ee.co.uk/mobile/safer-sims",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay as you go SIM only",
+          "url": "https://ee.co.uk/mobile/pay-as-you-go-sim-only",
+          "page_type": "standard"
+        },
+        {
+          "name": "Data SIM",
+          "url": "https://ee.co.uk/mobile/data-sim",
+          "page_type": "standard"
+        },
+        {
+          "name": "Plans and packs",
+          "url": "https://ee.co.uk/mobile/plans-and-packs",
+          "page_type": "standard"
+        },
+        {
+          "name": "International calls",
+          "url": "https://ee.co.uk/mobile/international/pay-monthly-international-calls",
+          "page_type": "standard"
+        },
+        {
+          "name": "Roaming help",
+          "url": "https://ee.co.uk/help/mobile/roaming",
+          "page_type": "standard"
+        },
+        {
+          "name": "Why EE",
+          "url": "https://ee.co.uk/why-ee",
+          "page_type": "standard"
+        },
+        {
+          "name": "Inclusive extras",
+          "url": "https://ee.co.uk/inclusive-extras",
+          "page_type": "standard"
+        },
+        {
+          "name": "Free SIM",
+          "url": "https://ee.co.uk/mobile/free-sim",
+          "page_type": "standard"
+        },
+        {
+          "name": "Student Beans offer",
+          "url": "https://ee.co.uk/mobile/student-discount/student-beans-offer",
+          "page_type": "standard"
+        },
+        {
+          "name": "Call abroad help",
+          "url": "https://ee.co.uk/help/mobile/roaming/call-abroad",
+          "page_type": "standard"
+        },
+        {
+          "name": "Travel eSIM UK",
+          "url": "https://ee.co.uk/mobile/travel-esim-uk",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Shop & Products",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "iPhone 17 (256GB)",
+          "url": "https://ee.co.uk/mobile/pay-monthly-phones-gallery/iphone-17-details",
+          "page_type": "product"
+        },
+        {
+          "name": "Pay as you go phones",
+          "url": "https://ee.co.uk/mobile/pay-as-you-go-phones-gallery",
+          "page_type": "list"
+        },
+        {
+          "name": "Sim free mobile phones",
+          "url": "https://ee.co.uk/mobile/sim-free",
+          "page_type": "list"
+        },
+        {
+          "name": "Wearables",
+          "url": "https://ee.co.uk/smart-tech/pay-monthly-wearables-gallery",
+          "page_type": "list"
+        },
+        {
+          "name": "Smartwatches without data",
+          "url": "https://ee.co.uk/wearables/smart-watches",
+          "page_type": "list"
+        },
+        {
+          "name": "Tablets",
+          "url": "https://ee.co.uk/computing-tablets/pay-monthly-tablets-gallery",
+          "page_type": "list"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Provider registry: add a new provider class here and a seed entry in db.PROVIDER_SEEDS."""
+"""Provider registry: add a new provider class here and its file in config/providers/."""
 from .apple import AppleProvider
 from .arlo import ArloProvider
 from .ee import EEProvider

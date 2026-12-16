@@ -1,0 +1,113 @@
+{
+  "name": "Tapo",
+  "base_url": "https://uk.store.tapo.com/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "0",
+    "capture_menu": "0",
+    "export_campaign": "Secret Santa Promotion - Unwrap a discount or Gift",
+    "export_products": "1",
+    "headless": "1",
+    "retention_days": "0"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://uk.store.tapo.com/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Offers",
+          "url": "https://uk.store.tapo.com/pages/offers",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Collections",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Security cameras",
+          "url": "https://uk.store.tapo.com/collections/security-cameras",
+          "page_type": "collection"
+        },
+        {
+          "name": "New in",
+          "url": "https://uk.store.tapo.com/collections/new-comers",
+          "page_type": "collection"
+        },
+        {
+          "name": "Outdoor security cameras",
+          "url": "https://uk.store.tapo.com/collections/outdoor-security-camera",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "Indoor security cameras",
+          "url": "https://uk.store.tapo.com/collections/indoor-security-cameras",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "Pan tilt zoom security cameras",
+          "url": "https://uk.store.tapo.com/collections/pan-tilt-zoom-security-cameras",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "4K Security Cameras",
+          "url": "https://uk.store.tapo.com/collections/4k-security-cameras",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "Smart video doorbells",
+          "url": "https://uk.store.tapo.com/collections/smart-video-doorbells",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "Smart Sensors",
+          "url": "https://uk.store.tapo.com/collections/smart-sensor",
+          "page_type": "collection_products"
+        }
+      ]
+    },
+    {
+      "name": "Rewards & info pages",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Rewards",
+          "url": "https://uk.store.tapo.com/apps/bubblehouse/rewards/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Rewards terms and conditions",
+          "url": "https://uk.store.tapo.com/pages/tapo-rewards-program-terms-and-conditions",
+          "page_type": "standard"
+        },
+        {
+          "name": "Referral",
+          "url": "https://uk.store.tapo.com/apps/bubblehouse/referral/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Senior discount",
+          "url": "https://uk.store.tapo.com/pages/seniordiscount",
+          "page_type": "standard"
+        },
+        {
+          "name": "Youth discount",
+          "url": "https://uk.store.tapo.com/pages/youthdiscount",
+          "page_type": "standard"
+        },
+        {
+          "name": "Tapo Care",
+          "url": "https://uk.store.tapo.com/pages/tapo-care",
+          "page_type": "standard"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "name": "Arlo",
+  "base_url": "https://www.arlo.com/en_gb/home",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "0",
+    "capture_menu": "0",
+    "export_campaign": "",
+    "export_products": "1",
+    "headless": "0",
+    "own_browser_url": "",
+    "retention_days": "0",
+    "tplink_lookup": "1",
+    "tplink_url": "https://www.tp-link.com/uk/"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://www.arlo.com/en_gb/home",
+          "page_type": "standard"
+        },
+        {
+          "name": "Service plans",
+          "url": "https://www.arlo.com/en_gb/serviceplans",
+          "page_type": "plans"
+        },
+        {
+          "name": "Bestsellers",
+          "url": "https://www.arlo.com/en_gb/bestsellers",
+          "page_type": "standard"
+        },
+        {
+          "name": "Offers",
+          "url": "https://www.arlo.com/en_gb/offers",
+          "page_type": "standard"
+        },
+        {
+          "name": "Outlet store",
+          "url": "https://www.arlo.com/en_gb/outlet-store",
+          "page_type": "standard"
+        },
+        {
+          "name": "Refer a friend",
+          "url": "https://www.arlo.com/en_gb/refer-a-friend",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Shop & Products",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Doorbells",
+          "url": "https://www.arlo.com/en_gb/doorbells",
+          "page_type": "listing"
+        },
+        {
+          "name": "Cameras",
+          "url": "https://www.arlo.com/en_gb/cameras",
+          "page_type": "listing"
+        },
+        {
+          "name": "Bundles",
+          "url": "https://www.arlo.com/en_gb/bundles",
+          "page_type": "listing"
+        }
+      ]
+    }
+  ]
+}

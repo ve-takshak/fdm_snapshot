@@ -1,6 +1,8 @@
 """Offline checks: seeding, URL editing and routes. Run: .venv\\Scripts\\python -m unittest discover tests"""
 import io
+import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -8,6 +10,18 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import db  # noqa: E402
+
+REPO_CONFIG = db.CONFIG_DIR
+
+
+def config_of(key):
+    with open(os.path.join(REPO_CONFIG, "providers", f"{key}.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def urls_of(key):
+    """(page name, URL, page type) of every URL in the provider's config file."""
+    return [(u["name"], u["url"], u["page_type"]) for g in config_of(key)["groups"] for u in g["urls"]]
 
 
 class BasicsTest(unittest.TestCase):
@@ -17,6 +31,8 @@ class BasicsTest(unittest.TestCase):
         db.DATA_DIR = cls.tmp
         db.DB_PATH = os.path.join(cls.tmp, "test.db")
         db.SCREENSHOT_DIR = os.path.join(cls.tmp, "shots")
+        db.CONFIG_DIR = os.path.join(cls.tmp, "config")  # a copy: tests save URLs and settings
+        shutil.copytree(REPO_CONFIG, db.CONFIG_DIR)
         db.init_db()
         import app as app_module
         cls.client = app_module.app.test_client()
@@ -26,9 +42,71 @@ class BasicsTest(unittest.TestCase):
             p = conn.execute("SELECT * FROM providers WHERE key='tesco'").fetchone()
             urls = conn.execute("SELECT name, url FROM provider_urls WHERE provider_id=?", (p["id"],)).fetchall()
         self.assertEqual(p["base_url"], "https://www.tescomobile.com/")
-        self.assertEqual(len(urls), 24)
+        self.assertTrue(urls)
+        self.assertEqual(len(urls), len(urls_of("tesco")))
         self.assertTrue(all(u["url"].startswith("https://") for u in urls))
-        self.assertIn("Shop page", [u["name"] for u in urls])  # sheet had no URL; fallback filled it in
+
+    def test_urls_and_settings_live_in_config_files(self):
+        path = os.path.join(db.CONFIG_DIR, "providers", "sky.json")
+        with open(path, encoding="utf-8") as f:
+            original = json.load(f)
+
+        def write(data):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+
+        def read():
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+
+        data = {"name": "ZZ", "base_url": "https://zz.test/", "settings": {"headless": "0"},
+                "groups": [{"name": "General", "enabled": True,
+                            "urls": [{"name": "Home", "url": "https://zz.test/", "page_type": "standard"}]}]}
+        form = {"action": "save_settings", "name": "ZZ", "base_url": "https://zz.test/", "retention_days": "7"}
+        write(data)
+        try:
+            # a changed file is loaded when the app starts
+            db.init_db()
+            with db.get_db() as conn:
+                pid = conn.execute("SELECT id FROM providers WHERE key='sky'").fetchone()["id"]
+                self.assertEqual(db.get_settings(conn, pid)["headless"], "0")
+                self.assertEqual([u["url"] for u in db.get_urls(conn, pid)], ["https://zz.test/"])
+                gid = conn.execute("SELECT id FROM url_groups WHERE provider_id=?", (pid,)).fetchone()["id"]
+                uid = db.get_urls(conn, pid)[0]["id"]
+            # saving the URL list in the app writes the file
+            row = {"id": uid, "name": "Home renamed", "url": "https://zz.test/", "enabled": True,
+                   "accordion": True, "slider": True, "page_type": "standard"}
+            reply = self.client.post("/provider/sky/urls/save",
+                                     json={"groups": [{"id": gid, "name": "General", "enabled": True, "rows": [row]}]})
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(read()["groups"][0]["urls"][0]["name"], "Home renamed")
+            # so does saving the settings
+            self.client.post("/provider/sky", data=form)
+            self.assertEqual(read()["settings"]["retention_days"], "7")
+            # the file changes under the open app (a git pull): a save must not write over it
+            pulled = read()
+            pulled["groups"][0]["urls"].append({"name": "Pulled", "url": "https://zz.test/p", "page_type": "standard"})
+            write(pulled)
+            self.client.post("/provider/sky", data=dict(form, retention_days="9"))
+            self.assertEqual(read(), pulled)
+            with db.get_db() as conn:
+                self.assertEqual([u["name"] for u in db.get_urls(conn, pid)], ["Home renamed", "Pulled"])
+            # after that, saving works again
+            self.client.post("/provider/sky", data=dict(form, retention_days="9"))
+            self.assertEqual(read()["settings"]["retention_days"], "9")
+            # a file with a merge conflict in it is neither loaded nor written over
+            broken = "<<<<<<< HEAD\n{}\n=======\n"
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(broken)
+            self.client.post("/provider/sky", data=dict(form, retention_days="3"))
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), broken)
+            with db.get_db() as conn:
+                self.assertEqual(db.get_settings(conn, pid)["retention_days"], "9")
+                self.assertEqual(len(db.get_urls(conn, pid)), 2)
+        finally:
+            write(original)
+            db.init_db()
 
     def test_no_address_or_postcode_tables(self):
         with db.get_db() as conn:
@@ -131,9 +209,7 @@ class BasicsTest(unittest.TestCase):
     def test_arlo_is_a_separate_provider(self):
         from providers import get_provider
         page = self.client.get("/provider/arlo").get_data(as_text=True)
-        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "arlo")
-        listed = {url.replace("https://www.arlo.com/en_gb/", ""): kind
-                  for rows in seed["groups"].values() for _, url, kind in rows}
+        listed = {url.replace("https://www.arlo.com/en_gb/", ""): kind for _, url, kind in urls_of("arlo")}
         self.assertEqual(listed, {"home": "standard", "serviceplans": "plans", "bestsellers": "standard",
                                   "offers": "standard", "outlet-store": "standard", "refer-a-friend": "standard",
                                   "doorbells": "listing", "cameras": "listing", "bundles": "listing"})
@@ -893,9 +969,7 @@ class BasicsTest(unittest.TestCase):
     def test_ee_url_picks_the_script(self):
         from providers.ee import FLOWS, LIST_PAGES, STANDARD_PAGES, script_for
         self.assertLessEqual(set(STANDARD_PAGES.values()) | set(LIST_PAGES.values()), set(FLOWS))
-        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "ee")
-        scripts = {name: script_for({"url": url, "page_type": page_type})
-                   for rows in seed["groups"].values() for name, url, page_type in rows}
+        scripts = {name: script_for({"url": url, "page_type": page_type}) for name, url, page_type in urls_of("ee")}
         self.assertEqual(scripts, {
             "Homepage": "homepage", "Mobile page": "mobile", "EE One": "ee_one", "SIM only contracts": "sim_only",
             "Safer SIMs": "safer_sims", "Pay as you go SIM only": "plan_tabs", "Data SIM": "length_tabs",
@@ -938,9 +1012,8 @@ class BasicsTest(unittest.TestCase):
 
     def test_vodafone_urls_pick_the_script(self):
         from providers.vodafone import script_for
-        seed = next(s for s in db.PROVIDER_SEEDS if s["key"] == "vodafone")
         scripts = {name: script_for({"url": url, "page_type": page_type})
-                   for rows in seed["groups"].values() for name, url, page_type in rows}
+                   for name, url, page_type in urls_of("vodafone")}
         self.assertEqual(scripts["Homepage"][0], "homepage")
         self.assertEqual(scripts["iPhone 17"][0], "phone")
         self.assertEqual(scripts["Galaxy S26"][0], "phone")
@@ -1136,7 +1209,8 @@ class BasicsTest(unittest.TestCase):
             pid = self._tesco_id(conn)
             gid = db.default_group_id(conn, pid)
             self.assertEqual(conn.execute("SELECT name FROM url_groups WHERE id=?", (gid,)).fetchone()[0], "General")
-            self.assertTrue(all(u["group_id"] == gid for u in db.get_urls(conn, pid)))
+            groups = {r["id"] for r in conn.execute("SELECT id FROM url_groups WHERE provider_id=?", (pid,))}
+            self.assertTrue(all(u["group_id"] in groups for u in db.get_urls(conn, pid)))
 
     def test_save_new_group_order_move_and_delete(self):
         created = []

@@ -1,0 +1,59 @@
+{
+  "name": "SimpliSafe",
+  "base_url": "https://simplisafe.co.uk/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "0",
+    "capture_menu": "0",
+    "export_campaign": "",
+    "export_products": "0",
+    "headless": "0",
+    "retention_days": "0",
+    "tplink_lookup": "1",
+    "tplink_url": "https://www.tp-link.com/uk/"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://simplisafe.co.uk/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Refer a friend",
+          "url": "https://simplisafe.co.uk/refer-a-friend",
+          "page_type": "standard"
+        },
+        {
+          "name": "Professional alarm monitoring",
+          "url": "https://simplisafe.co.uk/professional-alarm-monitoring",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Shop",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Shop packages",
+          "url": "https://simplisafe.co.uk/home-security-shop-packages",
+          "page_type": "collection_products"
+        },
+        {
+          "name": "Alarm sensors",
+          "url": "https://simplisafe.co.uk/alarm-sensors",
+          "page_type": "cart_items"
+        },
+        {
+          "name": "Build my system",
+          "url": "https://simplisafe.co.uk/build-my-system",
+          "page_type": "build_page"
+        }
+      ]
+    }
+  ]
+}

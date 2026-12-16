@@ -1,0 +1,55 @@
+{
+  "name": "Apple",
+  "base_url": "https://www.apple.com/uk/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "1",
+    "capture_menu": "1",
+    "export_campaign": "",
+    "export_products": "1",
+    "headless": "1",
+    "own_browser_url": "",
+    "retention_days": "0",
+    "tplink_lookup": "1",
+    "tplink_url": "https://www.tp-link.com/uk/"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://www.apple.com/uk/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Home app",
+          "url": "https://www.apple.com/uk/home-app/",
+          "page_type": "sliders"
+        },
+        {
+          "name": "Home accessories",
+          "url": "https://www.apple.com/uk/shop/home/accessories",
+          "page_type": "sliders"
+        }
+      ]
+    },
+    {
+      "name": "Shop & Products",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Home security",
+          "url": "https://www.apple.com/uk/shop/home/accessories/home-security",
+          "page_type": "listing"
+        },
+        {
+          "name": "Apple Home Collection",
+          "url": "https://www.apple.com/uk/shop/home/accessories/apple-home-collection",
+          "page_type": "listing"
+        }
+      ]
+    }
+  ]
+}

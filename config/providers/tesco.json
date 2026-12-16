@@ -1,0 +1,243 @@
+{
+  "name": "Tesco Mobile",
+  "base_url": "https://www.tescomobile.com/",
+  "settings": {
+    "browser_channel": "chrome",
+    "capture_banners": "1",
+    "capture_footer": "1",
+    "capture_menu": "1",
+    "headless": "1",
+    "retention_days": "0"
+  },
+  "groups": [
+    {
+      "name": "General",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Homepage",
+          "url": "https://www.tescomobile.com/",
+          "page_type": "standard"
+        },
+        {
+          "name": "Deals page",
+          "url": "https://www.tescomobile.com/christmas-deals",
+          "page_type": "standard"
+        },
+        {
+          "name": "Special offers",
+          "url": "https://www.tescomobile.com/special-offers",
+          "page_type": "standard"
+        },
+        {
+          "name": "PAYM Phones page",
+          "url": "https://www.tescomobile.com/shop/pay-monthly",
+          "page_type": "standard",
+          "accordion_shots": false,
+          "slider_shots": false
+        },
+        {
+          "name": "Sim only products",
+          "url": "https://www.tescomobile.com/sim-only-products",
+          "page_type": "standard"
+        },
+        {
+          "name": "SIM only contracts",
+          "url": "https://www.tescomobile.com/shop/sim-only-deals/sim-only-contracts",
+          "page_type": "sim_only"
+        },
+        {
+          "name": "Pay as you go essentials",
+          "url": "https://www.tescomobile.com/shop/sim-only-deals/pay-as-you-go-essentials",
+          "page_type": "payg"
+        },
+        {
+          "name": "No contract sim",
+          "url": "https://www.tescomobile.com/no-contract-sim",
+          "page_type": "standard"
+        },
+        {
+          "name": "Why Tesco mobile",
+          "url": "https://www.tescomobile.com/why-tesco-mobile",
+          "page_type": "standard"
+        },
+        {
+          "name": "Flexible plans",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/flexible-plans",
+          "page_type": "standard"
+        },
+        {
+          "name": "Clubcard",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/clubcard",
+          "page_type": "standard"
+        },
+        {
+          "name": "Usage and top up",
+          "url": "https://www.tescomobile.com/help/usage-and-top-up",
+          "page_type": "standard"
+        },
+        {
+          "name": "Usage and top up – Pay as you go",
+          "url": "https://www.tescomobile.com/help/usage-and-top-up/pay-as-you-go",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay as you go tariffs and rates",
+          "url": "https://www.tescomobile.com/help/usage-and-top-up/pay-as-you-go/pay-as-you-go-tariffs",
+          "page_type": "standard"
+        },
+        {
+          "name": "Roaming and international",
+          "url": "https://www.tescomobile.com/help/roaming-and-international",
+          "page_type": "standard"
+        },
+        {
+          "name": "Roaming charges for pay as you go",
+          "url": "https://www.tescomobile.com/help/roaming-and-international/roaming-charges-for-pay-as-you-go",
+          "page_type": "standard"
+        },
+        {
+          "name": "Using data abroad pay monthly",
+          "url": "https://www.tescomobile.com/help/roaming-and-international/using-data-abroad",
+          "page_type": "standard"
+        },
+        {
+          "name": "Using data abroad pay as you go",
+          "url": "https://www.tescomobile.com/help/roaming-and-international/using-data-abroad#tabs-f5e949b7cb-item-7cc81c8807-tab",
+          "page_type": "standard"
+        },
+        {
+          "name": "Using data abroad business",
+          "url": "https://www.tescomobile.com/help/roaming-and-international/using-data-abroad#tabs-f5e949b7cb-item-5b0021cd6b-tab",
+          "page_type": "standard"
+        },
+        {
+          "name": "Awards and reviews",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/awards-and-reviews",
+          "page_type": "standard"
+        },
+        {
+          "name": "Home from home",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/awards-and-reviews/home-from-home",
+          "page_type": "standard"
+        },
+        {
+          "name": "Sim free mobile phones",
+          "url": "https://www.tescomobile.com/sim-free",
+          "page_type": "standard"
+        },
+        {
+          "name": "Pay as you go phones",
+          "url": "https://www.tescomobile.com/shop/pay-as-you-go",
+          "page_type": "standard"
+        },
+        {
+          "name": "Supermarket value Perks",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/supermarket-value/perks",
+          "page_type": "standard"
+        },
+        {
+          "name": "Supermarket value unlimited data plans",
+          "url": "https://www.tescomobile.com/why-tesco-mobile/supermarket-value/unlimited-data-plans",
+          "page_type": "standard"
+        }
+      ]
+    },
+    {
+      "name": "Shop & Products",
+      "enabled": true,
+      "urls": [
+        {
+          "name": "Apple Products",
+          "url": "https://www.tescomobile.com/shop/pay-monthly?manufacturer=Apple",
+          "page_type": "standard"
+        },
+        {
+          "name": "iPhone 17 (256GB)",
+          "url": "https://www.tescomobile.com/shop/apple/iphone-17",
+          "page_type": "product",
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "Samsung Products",
+          "url": "https://www.tescomobile.com/shop/pay-monthly?manufacturer=Samsung",
+          "page_type": "standard"
+        },
+        {
+          "name": "Galaxy S26 (256GB)",
+          "url": "https://www.tescomobile.com/shop/samsung/galaxy-s26-5g",
+          "page_type": "product",
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "Galaxy S26 Ultra (256GB)",
+          "url": "https://www.tescomobile.com/shop/samsung/galaxy-s26-ultra-5g",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "Galaxy S26+ (256GB)",
+          "url": "https://www.tescomobile.com/shop/samsung/galaxy-s26-plus-5g",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "iPhone 17e (256GB)",
+          "url": "https://www.tescomobile.com/shop/apple/iphone-17e",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "iPhone 18 Pro (256GB)",
+          "url": "https://www.tescomobile.com/shop/apple/iphone-18-pro",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "iPhone 18 Pro Max (256GB)",
+          "url": "https://www.tescomobile.com/shop/apple/iphone-18-pro-max",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        },
+        {
+          "name": "Pixel 10a (128GB)",
+          "url": "https://www.tescomobile.com/shop/google/pixel-10a",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full",
+          "storage": "128GB"
+        },
+        {
+          "name": "Pixel 11 5G (256GB)",
+          "url": "https://www.tescomobile.com/shop/google/pixel-11",
+          "page_type": "product",
+          "enabled": false,
+          "accordion_shots": false,
+          "slider_shots": false,
+          "check_type": "full"
+        }
+      ]
+    }
+  ]
+}

@@ -1,2 +1,10 @@
 screenshots/
 docs/data/chrome-profile/
+
+# local to each computer (run history); URLs and settings are in config/
+data/snapshoting.db
+data/snapshoting.db-shm
+data/snapshoting.db-wal
+
+__pycache__/
+*.pyc
