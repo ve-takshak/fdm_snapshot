@@ -41,8 +41,10 @@ def thumb_rel_path(rel_shot_path):
 
 
 def thumb_path_for(run_dir, filename):
-    stem = os.path.splitext(filename)[0] + ".webp"
-    return os.path.join(run_dir, THUMBS_DIR_NAME, stem)
+    """The thumbnail of a screenshot; one in a sub-folder (Tapo collections) has it in that folder's .thumbs."""
+    parts = [p for p in filename.replace("\\", "/").split("/") if p]
+    stem = os.path.splitext(parts[-1])[0] + ".webp"
+    return os.path.join(run_dir, *parts[:-1], THUMBS_DIR_NAME, stem)
 
 
 def make_thumb(src_path, dst_path):
@@ -105,18 +107,12 @@ def _scan_run_dir(run_dir):
         for e in entries:
             if e.is_file() and e.name.lower().endswith(IMAGE_EXTS):
                 images.append(e.name)
-    thumbs_dir = os.path.join(run_dir, THUMBS_DIR_NAME)
-    thumb_stems = set()
-    done = False
-    if os.path.isdir(thumbs_dir):
-        with os.scandir(thumbs_dir) as entries:
-            for e in entries:
-                if e.is_file():
-                    if e.name == THUMB_DONE_NAME:
-                        done = True
-                    elif e.name.lower().endswith(".webp"):
-                        thumb_stems.add(os.path.splitext(e.name)[0])
-    missing = [name for name in images if os.path.splitext(name)[0] not in thumb_stems]
+            elif e.is_dir() and not e.name.startswith("."):      # a collection folder (Tapo)
+                with os.scandir(e.path) as inner:
+                    images += [f"{e.name}/{i.name}" for i in inner
+                               if i.is_file() and i.name.lower().endswith(IMAGE_EXTS)]
+    done = os.path.isfile(os.path.join(run_dir, THUMBS_DIR_NAME, THUMB_DONE_NAME))
+    missing = [name for name in images if not os.path.isfile(thumb_path_for(run_dir, name))]
     return images, missing, done
 
 

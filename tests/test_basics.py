@@ -146,6 +146,78 @@ class BasicsTest(unittest.TestCase):
         page = self.client.get("/provider/simplisafe").get_data(as_text=True)
         self.assertIn("same for every product", page)
 
+    def test_tapo_sheet_follows_screenshot_order_and_collection_folder(self):
+        import csv, os, tempfile, thumbs
+        from providers.tapo import export, sheets
+        from providers.base import CaptureContext
+        def row(sku):
+            r = export.build_row({}, {"title": "Name " + sku}); r["Model Name (SKU)"] = sku; return r
+        with tempfile.TemporaryDirectory() as d:
+            export.write_row(d, row("B"), job=1)        # a later page finished first
+            export.write_row(d, row("A1"), job=0)
+            export.write_row(d, row("A2"), job=0)
+            sheets.add_found(d, row("LOOK"))            # looked up on tp-link.com: goes below
+            export.write_row(d, row("A3"), job=0)
+            with open(os.path.join(d, "products.csv"), newline="", encoding="utf-8-sig") as f:
+                self.assertEqual([r["Model Name (SKU)"] for r in csv.DictReader(f)], ["A1", "A2", "A3", "B", "LOOK"])
+            ctx = CaptureContext(None, d, lambda *a: None, lambda *a: None, lambda: False, {})
+            ctx.subfolder = "outdoor-security-camera"
+            name = ctx._next_name("products", "product X")
+            self.assertEqual(name, "001_products_product-x.png".join(["outdoor-security-camera/", ""]))
+            self.assertTrue(os.path.isdir(os.path.join(d, "outdoor-security-camera")))
+            self.assertEqual(thumbs.thumb_path_for(d, name),
+                             os.path.join(d, "outdoor-security-camera", ".thumbs", "001_products_product-x.webp"))
+
+    def test_compare_with_the_sheet_of_another_run(self):
+        import os, shutil, app as app_module, db
+        from providers.tapo import sheets
+        from providers.tapo.export import FILE_NAME
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()[0]
+            ids = []
+            for n in (1, 2):
+                ids.append(conn.execute("INSERT INTO runs (provider_id, status, run_date, folder, started_at) VALUES (?,?,?,?,?)",
+                                        (pid, "done", "2026-01-0%d" % n, "test-compare/run%d" % n, db.utcnow())).lastrowid)
+                os.makedirs(os.path.join(db.SCREENSHOT_DIR, "test-compare", "run%d" % n), exist_ok=True)
+                with open(os.path.join(db.SCREENSHOT_DIR, "test-compare", "run%d" % n, FILE_NAME), "wb") as f:
+                    f.write(self.OLD_SHEET)
+        folder = os.path.join(db.SCREENSHOT_DIR, "test-compare", "run2")
+        try:
+            page = self.client.get(f"/runs/{ids[1]}").get_data(as_text=True)
+            self.assertIn(f'<option value="{ids[0]}" selected>', page)
+            self.client.post(f"/runs/{ids[1]}/sheet/compare", data={"from_run": ids[0]})
+            with open(os.path.join(folder, sheets.OLD_NAME_FILE), encoding="utf-8") as f:
+                self.assertEqual(f.read(), f"the sheet of run #{ids[0]} (2026-01-01)")
+            self.assertTrue(os.path.isfile(os.path.join(folder, sheets.OLD_FILE)))
+        finally:
+            shutil.rmtree(os.path.join(db.SCREENSHOT_DIR, "test-compare"), ignore_errors=True)
+            with db.get_db() as conn:
+                conn.executemany("DELETE FROM runs WHERE id=?", [(i,) for i in ids])
+
+    def test_run_zip_has_the_screenshots_of_collection_folders(self):
+        import io, os, shutil, zipfile, db
+        folder = os.path.join(db.SCREENSHOT_DIR, "test-zip", "run1")
+        names = ["001_urls_page-1.png", "outdoor-security-camera/002_products_product-x.png"]
+        os.makedirs(os.path.join(folder, "outdoor-security-camera"), exist_ok=True)
+        with db.get_db() as conn:
+            pid = conn.execute("SELECT id FROM providers WHERE key='tapo'").fetchone()[0]
+            rid = conn.execute("INSERT INTO runs (provider_id, status, run_date, folder, started_at) VALUES (?,?,?,?,?)",
+                               (pid, "done", "2026-01-01", "test-zip/run1", db.utcnow())).lastrowid
+            for n, name in enumerate(names, 1):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(b"x")
+                conn.execute("INSERT INTO screenshots (run_id, seq, filename, label, section, url, is_error, created_at) "
+                             "VALUES (?,?,?,?,?,?,0,?)", (rid, n, name, name, "urls", "", db.utcnow()))
+        try:
+            resp = self.client.get(f"/runs/{rid}/download")
+            self.assertEqual(zipfile.ZipFile(io.BytesIO(resp.data)).namelist(), names)
+            resp.close()
+        finally:
+            shutil.rmtree(os.path.join(db.SCREENSHOT_DIR, "test-zip"), ignore_errors=True)
+            with db.get_db() as conn:
+                conn.execute("DELETE FROM screenshots WHERE run_id=?", (rid,))
+                conn.execute("DELETE FROM runs WHERE id=?", (rid,))
+
     def test_very_long_page_is_captured_in_slices(self):
         import tempfile
         from PIL import Image
@@ -431,7 +503,7 @@ class BasicsTest(unittest.TestCase):
             self.assertNotIn('<details class="sheet-fold" open', page)
             self.assertIn("Tapo C200 V3.20", page)
             self.assertIn("Compared with <b>old.csv</b>", page)
-            self.assertIn("Upload another sheet instead", page)
+            self.assertIn("Or upload another sheet", page)
             self.assertIn("Check 2 products on the TP-Link site", page)
             # the lookup starts inside this run with the two products still to check
             seen = {}
@@ -1291,6 +1363,52 @@ class BasicsTest(unittest.TestCase):
             self.assertIn("total_images", start_resp.get_json())
         finally:
             shutil.rmtree(folder_path, ignore_errors=True)
+
+    def test_providers_page_and_dashboard_recent_limit(self):
+        dash_html = self.client.get("/").get_data(as_text=True)
+        self.assertIn('href="/providers"', dash_html)
+        self.assertLessEqual(dash_html.count('class="pcard"'), 4)
+
+        prov_list_html = self.client.get("/providers").get_data(as_text=True)
+        self.assertIn("All configured providers", prov_list_html)
+        self.assertIn('id="provider-sort"', prov_list_html)
+        self.assertIn('value="name"', prov_list_html)
+        self.assertIn('value="recent"', prov_list_html)
+        for name in ("EE Limited", "SimpliSafe", "Sky", "Tapo", "Tesco Mobile", "Vodafone"):
+            self.assertIn(name, prov_list_html)
+        # Default order is alphabetical by name
+        self.assertLess(prov_list_html.index("EE Limited"), prov_list_html.index("Vodafone"))
+
+        # Dashboard orders the 4 cards by most recently run, and /providers?sort=recent orders all by latest run
+        with db.get_db() as conn:
+            provs = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM providers").fetchall()}
+            created = []
+            for idx, key in enumerate(("vodafone", "sky", "tapo", "simplisafe", "tesco"), 1):
+                rid = conn.execute(
+                    "INSERT INTO runs (provider_id, started_at, status, folder, screenshot_count, error_count, run_date) "
+                    "VALUES (?, ?, 'done', '2026-12-16/t', 1, 0, '2026-12-16')",
+                    (provs[key], f"2099-01-01T00:0{idx}:00Z"),
+                ).lastrowid
+                created.append(rid)
+        try:
+            dhtml = self.client.get("/").get_data(as_text=True)
+            self.assertEqual(dhtml.count('class="pcard"'), 4)
+            # vodafone was oldest (00:01) of the 5, so tesco/simplisafe/tapo/sky appear, not vodafone card
+            cards_section = dhtml.split('<div class="cards">', 1)[1].split('<section class="card">', 1)[0]
+            for shown in ("Tesco Mobile", "SimpliSafe", "Tapo", "Sky"):
+                self.assertIn(shown, cards_section)
+            self.assertNotIn("Vodafone", cards_section)
+            self.assertNotIn("EE Limited", cards_section)
+
+            recent_list = self.client.get("/providers?sort=recent").get_data(as_text=True)
+            r_rows = recent_list.split('<tbody id="providers-body">', 1)[1]
+            self.assertLess(r_rows.index("Tesco Mobile"), r_rows.index("SimpliSafe"))
+            self.assertLess(r_rows.index("SimpliSafe"), r_rows.index("Tapo"))
+            self.assertLess(r_rows.index("Tapo"), r_rows.index("Vodafone"))
+        finally:
+            with db.get_db() as conn:
+                for rid in created:
+                    conn.execute("DELETE FROM runs WHERE id=?", (rid,))
 
 
 if __name__ == "__main__":

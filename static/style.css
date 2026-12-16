@@ -328,7 +328,17 @@ a.badge { text-decoration: none; }
 a.badge:hover { filter: brightness(.95); text-decoration: underline; }
 
 /* Dashboard provider cards */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.section-head h2 { margin: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.pcard[hidden] { display: none; }
 .pcard {
   display: flex;
   flex-direction: column;
@@ -694,6 +704,9 @@ a.badge:hover { filter: brightness(.95); text-decoration: underline; }
 }
 
 .sheet-upload { display: flex; gap: 10px; align-items: center; margin: 8px 0 14px; }
+.sheet-upload select { min-width: 340px; max-width: 100%; }
+.sheet-other { margin: 0 0 14px; }
+.sheet-other summary { cursor: pointer; }
 .sheet-summary { margin: 10px 0; }
 .sheet-current { display: flex; gap: 12px; align-items: center; margin: 8px 0; padding: 8px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; }
 /* Products Sheet tab: the comparison (blue) and the run's own sheet (plain, folded) look different */

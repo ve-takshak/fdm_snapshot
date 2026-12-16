@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Providers · Snapshoting{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{{ url_for('dashboard') }}">Dashboard</a> &rsaquo; Providers</div>
+<div class="pagehead">
+  <div>
+    <h1>Providers <span id="provider-count" class="muted">({{ cards|length }})</span></h1>
+    <div class="pagehead-sub">All configured providers, their latest runs and capture settings</div>
+  </div>
+  <div class="pagehead-actions">
+    <select id="provider-sort" aria-label="Sort providers">
+      <option value="name" {{ 'selected' if sort == 'name' }}>Sort: Name (A&ndash;Z)</option>
+      <option value="recent" {{ 'selected' if sort == 'recent' }}>Sort: Latest run first</option>
+    </select>
+    <input id="provider-filter" class="gallery-search" type="search" placeholder="Filter by name or website...">
+  </div>
+</div>
+
+<section class="card">
+  {% if cards %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Provider</th>
+          <th>Website</th>
+          <th>Enabled URLs</th>
+          <th>Runs</th>
+          <th>Last Run</th>
+          <th>Last Shots</th>
+          <th>Last Active</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="providers-body">
+        {% for c in cards %}
+        {% set host = c.p.base_url.split('://', 1)[-1].rstrip('/') %}
+        <tr class="provider-row"
+            data-provider-name="{{ c.p.name|lower }}"
+            data-provider-search="{{ (c.p.name ~ ' ' ~ c.p.base_url)|lower }}"
+            data-last-run="{{ (c.last.started_at ~ '|' ~ ('%010d' % c.last.id)) if c.last else '' }}">
+          <td><strong><a href="{{ url_for('provider_detail', key=c.p.key) }}" style="text-decoration:none">{{ c.p.name }}</a></strong></td>
+          <td><a class="muted" href="{{ c.p.base_url }}" target="_blank" rel="noopener noreferrer">{{ host[4:] if host.startswith('www.') else host }} &nearr;</a></td>
+          <td><strong>{{ c.urls }}</strong> <span class="muted">/ {{ c.total_urls }}</span></td>
+          <td>{{ c.total }}</td>
+          <td>
+            {% if c.last %}
+            <a class="badge {{ state_of(c.last) }}" href="{{ url_for('run_detail', run_id=c.last.id) }}">#{{ c.last.id }} &middot; {{ STATUS_LABELS.get(state_of(c.last), state_of(c.last)) }}</a>
+            {% else %}
+            <span class="badge">Idle</span>
+            {% endif %}
+          </td>
+          <td>{{ c.last.screenshot_count if c.last else 0 }}</td>
+          <td class="muted nowrap">{% if c.last %}{{ (c.last.started_at|local_time)[:16] }} IST{% else %}Never{% endif %}</td>
+          <td class="nowrap">
+            <a class="btn-link primary sm" href="{{ url_for('provider_detail', key=c.p.key) }}">Open &rarr;</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p id="provider-empty" class="muted" hidden>No providers match your filter.</p>
+  {% else %}
+  <p class="muted">No providers are set up yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var inp = document.getElementById('provider-filter');
+  var sel = document.getElementById('provider-sort');
+  var tbody = document.getElementById('providers-body');
+  var countEl = document.getElementById('provider-count');
+  var emptyEl = document.getElementById('provider-empty');
+  var STORAGE_KEY = 'snapshoting_providers_sort';
+
+  function applyFilter() {
+    if (!tbody) return;
+    var q = inp ? inp.value.trim().toLowerCase() : '';
+    var rows = tbody.querySelectorAll('tr.provider-row');
+    var shown = 0;
+    rows.forEach(function (row) {
+      var match = q === '' || (row.dataset.providerSearch || '').indexOf(q) !== -1;
+      row.hidden = !match;
+      if (match) shown += 1;
+    });
+    if (countEl) {
+      countEl.textContent = q ? '(' + shown + ' of ' + rows.length + ')' : '(' + rows.length + ')';
+    }
+    if (emptyEl) emptyEl.hidden = shown > 0;
+  }
+
+  if (inp) inp.addEventListener('input', applyFilter);
+
+  function applySort(mode, persist) {
+    if (!tbody || !sel) return;
+    var chosen = mode === 'recent' ? 'recent' : 'name';
+    sel.value = chosen;
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.provider-row'));
+    rows.sort(function (a, b) {
+      var an = a.dataset.providerName || '';
+      var bn = b.dataset.providerName || '';
+      if (chosen === 'recent') {
+        var ar = a.dataset.lastRun || '';
+        var br = b.dataset.lastRun || '';
+        if (ar !== br) {
+          if (!ar) return 1;
+          if (!br) return -1;
+          return br > ar ? 1 : -1;
+        }
+      }
+      return an.localeCompare(bn);
+    });
+    rows.forEach(function (row) { tbody.appendChild(row); });
+    if (persist) {
+      try { localStorage.setItem(STORAGE_KEY, chosen); } catch (e) {}
+    }
+  }
+
+  if (sel) {
+    var initial = 'name';
+    try {
+      var param = new URLSearchParams(window.location.search).get('sort');
+      if (param === 'recent' || param === 'name') initial = param;
+      else initial = localStorage.getItem(STORAGE_KEY) || 'name';
+    } catch (e) {}
+    applySort(initial, false);
+
+    sel.addEventListener('change', function () {
+      applySort(sel.value, true);
+    });
+  }
+})();
+</script>
+{% endblock %}

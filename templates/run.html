@@ -142,7 +142,7 @@
     <div class="card-head">
       <div>
         <h2>Compare with an older sheet</h2>
-        <div class="muted">Upload the sheet of an earlier day (.csv or .xlsx, same headings). Products that were out of stock or not ranged there and are not in this sheet can be looked up on the TP-Link site.</div>
+        <div class="muted">Select the sheet of an earlier run, or upload one (.csv or .xlsx, same headings). Products that were out of stock or not ranged there and are not in this sheet can be looked up on the TP-Link site.</div>
       </div>
     </div>
     {% if sheet.compare %}
@@ -153,10 +153,26 @@
       </form>
     </div>
     {% endif %}
-    <form method="post" action="{{ url_for('sheet_compare', run_id=run.id) }}" enctype="multipart/form-data" class="sheet-upload">
-      <input type="file" name="sheet" accept=".csv,.xlsx" required>
-      <button class="primary">{{ 'Upload another sheet instead' if sheet.compare else 'Compare' }}</button>
+    {% if sheet.runs %}
+    <form method="post" action="{{ url_for('sheet_compare', run_id=run.id) }}" class="sheet-upload">
+      <select name="from_run" required aria-label="Run to compare with">
+        <option value="">Select a run&hellip;</option>
+        {% for r in sheet.runs %}
+        <option value="{{ r.id }}"{{ ' selected' if r.id == sheet.default_run }}>Run #{{ r.id }} &middot; {{ r.date }} &middot; {{ r.count }} product{{ '' if r.count == 1 else 's' }}</option>
+        {% endfor %}
+      </select>
+      <button class="primary">Compare with this run</button>
     </form>
+    {% else %}
+    <p class="muted">No other run of this provider has a sheet yet.</p>
+    {% endif %}
+    <details class="sheet-other"{{ ' open' if not sheet.runs }}>
+      <summary>Or upload another sheet</summary>
+      <form method="post" action="{{ url_for('sheet_compare', run_id=run.id) }}" enctype="multipart/form-data" class="sheet-upload">
+        <input type="file" name="sheet" accept=".csv,.xlsx" required>
+        <button class="primary">Compare with this file</button>
+      </form>
+    </details>
 
     {% if sheet.compare %}
     {% set c = sheet.compare %}

@@ -56,6 +56,7 @@ class CaptureContext:
         self.paste_frames = False   # fill frames from other sites, which a full-page picture leaves blank
         self.frame_hide_css = ""    # what floats over the page (sticky header) while those frames are captured
         self.report = None          # set by the runner: (part, done, total, text) for the progress bar
+        self.subfolder = ""         # screenshots go into this folder of the run (Tapo: one per collection)
         self.shot_count = 0
         self.error_count = 0
         self._consecutive_errors = 0
@@ -150,7 +151,11 @@ class CaptureContext:
     def _next_name(self, section, label, error=False):
         self.take_seq()
         tag = "ERROR" if error else section
-        return f"{self.seq:03d}_{tag}_{slugify(label)}.png"
+        name = f"{self.seq:03d}_{tag}_{slugify(label)}.png"
+        if self.subfolder:
+            os.makedirs(os.path.join(self.out_dir, self.subfolder), exist_ok=True)
+            name = f"{self.subfolder}/{name}"
+        return name
 
     def shot(self, label, section, full_page=True, locator=None, url=None, clip=None):
         """Save a screenshot and record it. Returns the filename."""

@@ -110,21 +110,35 @@ def settings_thumbs_status():
     return jsonify(thumbs.get_status())
 
 
-# ---- dashboard --------------------------------------------------------------
+def _load_provider_cards(conn):
+    cards = []
+    for p in conn.execute("SELECT * FROM providers ORDER BY name").fetchall():
+        n_urls = len(db.get_urls(conn, p["id"], enabled_only=True))
+        total_urls = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=?",
+                                  (p["id"],)).fetchone()[0]
+        last = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 1",
+                            (p["id"],)).fetchone()
+        total = conn.execute("SELECT COUNT(*) FROM runs WHERE provider_id=?", (p["id"],)).fetchone()[0]
+        cards.append({"p": p, "urls": n_urls, "total_urls": total_urls, "last": last, "total": total})
+    return cards
+
+
+def _sort_cards_recent(cards):
+    return sorted(
+        cards,
+        key=lambda c: (1 if c["last"] else 0, c["last"]["started_at"] if c["last"] else "", c["last"]["id"] if c["last"] else 0),
+        reverse=True,
+    )
+
+
+# ---- dashboard & providers --------------------------------------------------
 @app.route("/")
 def dashboard():
-    cards = []
     with db.get_db() as conn:
-        for p in conn.execute("SELECT * FROM providers ORDER BY name").fetchall():
-            n_urls = len(db.get_urls(conn, p["id"], enabled_only=True))
-            total_urls = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=?",
-                                      (p["id"],)).fetchone()[0]
-            last = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 1",
-                                (p["id"],)).fetchone()
-            total = conn.execute("SELECT COUNT(*) FROM runs WHERE provider_id=?", (p["id"],)).fetchone()[0]
-            cards.append({"p": p, "urls": n_urls, "total_urls": total_urls, "last": last, "total": total})
+        all_cards = _load_provider_cards(conn)
+        recent_cards = _sort_cards_recent(all_cards)[:4]
         summary = {
-            "providers": len(cards),
+            "providers": len(all_cards),
             "runs": conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
             "screenshots": conn.execute("SELECT COUNT(*) FROM screenshots WHERE is_error=0").fetchone()[0],
         }
@@ -132,7 +146,19 @@ def dashboard():
             "SELECT r.*, p.name AS provider_name, p.key AS provider_key "
             "FROM runs r JOIN providers p ON p.id=r.provider_id ORDER BY r.id DESC LIMIT 6"
         ).fetchall()
-    return render_template("dashboard.html", cards=cards, summary=summary, recent_runs=recent_runs)
+    return render_template("dashboard.html", cards=recent_cards, summary=summary, recent_runs=recent_runs)
+
+
+@app.route("/providers")
+def providers_list():
+    sort = request.args.get("sort", "name")
+    if sort not in ("name", "recent"):
+        sort = "name"
+    with db.get_db() as conn:
+        cards = _load_provider_cards(conn)
+        if sort == "recent":
+            cards = _sort_cards_recent(cards)
+    return render_template("providers.html", cards=cards, sort=sort)
 
 
 @app.route("/start", methods=["POST"])
@@ -557,6 +583,22 @@ def _lookup_items(folder):
         return []
 
 
+def _runs_with_sheet(run):
+    """The provider's other finished runs that have a products sheet, newest first (to compare with)."""
+    with db.get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, run_date, folder FROM runs WHERE provider_id=? AND id!=? AND folder IS NOT NULL AND folder!='' "
+            "AND status NOT IN ('queued','running') ORDER BY id DESC", (run["provider_id"], run["id"])).fetchall()
+    found = []
+    for r in rows:
+        count = len(_read_sheet(os.path.join(_run_dir(r["folder"]), "products.csv")))
+        if count:
+            found.append({"id": r["id"], "date": r["run_date"], "count": count, "folder": r["folder"]})
+        if len(found) == 60:
+            break
+    return found
+
+
 def _sheet_view(run):
     """What the Products Sheet tab shows: today's rows and, when an older sheet was uploaded, the comparison."""
     folder = _run_dir(run["folder"])
@@ -568,6 +610,9 @@ def _sheet_view(run):
     with db.get_db() as conn:
         settings = db.get_settings(conn, run["provider_id"])
     view["lookup_on"] = settings.get("tplink_lookup") not in ("0", "")
+    view["runs"] = _runs_with_sheet(run)
+    # offered first: the newest run before this one
+    view["default_run"] = next((r["id"] for r in view["runs"] if r["id"] < run["id"]), None)
     found = _read_sheet(os.path.join(folder, sheets.LOOKUP_FILE))
     view["found"] = {sheets.key(r[sheets.SKU]): r for r in found}
     view["found_count"] = len(found)
@@ -598,26 +643,40 @@ def _sheet_run(run_id):
 
 @app.route("/runs/<int:run_id>/sheet/compare", methods=["POST"])
 def sheet_compare(run_id):
-    """Upload an older sheet to compare with this run's sheet."""
+    """Compare this run's sheet with an older one: the sheet of another run, or an uploaded file."""
     run, folder = _sheet_run(run_id)
-    upload = request.files.get("sheet")
     back = url_for("run_detail", run_id=run_id) + "#sheet"
-    if not upload or not upload.filename:
-        flash("Choose the older sheet (.csv or .xlsx) first.", "error")
+    upload = request.files.get("sheet")
+    from_run = request.form.get("from_run", type=int)
+    if from_run:
+        other = next((r for r in _runs_with_sheet(run) if r["id"] == from_run), None)
+        if not other:
+            flash(f"Run #{from_run} has no sheet of this provider to compare with.", "error")
+            return redirect(back)
+        source, name = os.path.join(_run_dir(other["folder"]), "products.csv"), "products.csv"
+        label = f"the sheet of run #{from_run} ({other['date']})"
+    elif upload and upload.filename:
+        source, name, label = None, upload.filename, upload.filename[:200]
+    else:
+        flash("Select a run, or choose the older sheet (.csv or .xlsx) first.", "error")
         return redirect(back)
-    content = upload.read(5_000_001)
     try:
-        if len(content) > 5_000_000:
-            raise sheets.SheetError("This file is too big (5 MB at most).")
-        rows = sheets.read_rows(content, upload.filename)
+        if source:
+            with open(source, "rb") as f:
+                content = f.read()
+        else:
+            content = upload.read(5_000_001)
+            if len(content) > 5_000_000:
+                raise sheets.SheetError("This file is too big (5 MB at most).")
+        rows = sheets.read_rows(content, name)
     except sheets.SheetError as exc:
         flash(str(exc), "error")
         return redirect(back)
     with open(os.path.join(folder, sheets.OLD_FILE), "wb") as f:
         f.write(sheets.write_csv(rows))
     with open(os.path.join(folder, sheets.OLD_NAME_FILE), "w", encoding="utf-8") as f:
-        f.write(upload.filename[:200])
-    flash(f"Compared with {upload.filename}: {len(rows)} rows read.", "ok")
+        f.write(label)
+    flash(f"Compared with {label}: {len(rows)} rows read.", "ok")
     return redirect(back)
 
 
@@ -814,9 +873,9 @@ def screenshots_download_selected():
         path = os.path.realpath(os.path.join(run_dir, r["filename"]))
         if not (path.startswith(run_dir + os.sep) and os.path.isfile(path)):
             continue
-        name = os.path.basename(r["filename"])
+        name = r["filename"].replace("\\", "/")
         if several_runs:
-            name = f"run{r['run_id']}-{name}"
+            name = f"run{r['run_id']}/{name}"
         if name in used:
             continue
         used.add(name)
@@ -908,7 +967,7 @@ def run_download(run_id):
     files = []
     if run["folder"] and folder_real.startswith(shots_root):
         for r in rows:
-            name = os.path.basename(r["filename"])
+            name = r["filename"].replace("\\", "/")     # keeps a collection's folder, also inside the zip
             path = os.path.realpath(os.path.join(folder_real, name))
             if path.startswith(folder_real + os.sep) and os.path.isfile(path):
                 files.append((name, path))

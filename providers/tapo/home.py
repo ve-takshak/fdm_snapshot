@@ -445,6 +445,15 @@ def collection_with_products(ctx, url):
     links = []
     collection_page(ctx, url, links=links)
     ctx.log(f"{len(links)} product(s) on the collection")
+    # the products go in a folder of the collection's name (outdoor-security-camera), the collection pages stay out
+    ctx.subfolder = re.sub(r"[^a-z0-9._-]+", "-", url.split("?")[0].rstrip("/").rsplit("/", 1)[-1].lower()).strip("-.") or "products"
+    try:
+        _products_of(ctx, url, links)
+    finally:
+        ctx.subfolder = ""
+
+
+def _products_of(ctx, url, links):
     for n, href in enumerate(links, 1):
         ctx.check_cancel()
         ctx.log(f"Product {n}/{len(links)}: {href}")

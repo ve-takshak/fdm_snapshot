@@ -1,5 +1,7 @@
 """Tapo product details for the CSV export (one row per product page visited)."""
 import csv
+import itertools
+import json
 import os
 import re
 import threading
@@ -30,6 +32,9 @@ PAGE_JS = """() => {
 
 _LOCK = threading.Lock()
 _SEEN = {}   # csv path -> names already written (a product can be in several collections)
+ORDER_FILE = "products-order.json"   # where each product of the sheet comes in the run's screenshots
+_ORDER = {}  # csv path -> {"sku|name": [position of the page in the run's list, order within the run]}
+_TICKS = itertools.count(1)
 
 
 def money(pence):
@@ -108,8 +113,42 @@ def forget(out_dir, file_name=FILE_NAME):
         _SEEN.pop(os.path.join(out_dir, file_name), None)
 
 
-def write_row(out_dir, row, file_name=FILE_NAME):
-    """Add the row to the run's CSV (created with its header first). A product already in it is not added again."""
+def _order_key(row):
+    return f'{row.get("Model Name (SKU)")}|{row.get("Product Name")}'
+
+
+def _order_of(out_dir):
+    path = os.path.join(out_dir, FILE_NAME)
+    if path not in _ORDER:
+        try:
+            with open(os.path.join(out_dir, ORDER_FILE), encoding="utf-8") as f:
+                _ORDER[path] = json.load(f)
+        except (OSError, ValueError):
+            _ORDER[path] = {}
+    return _ORDER[path]
+
+
+def _sort_sheet(out_dir):
+    """Rows in the order of the screenshots (page after page in the URL list, products as visited);
+    rows with no place there (products looked up on tp-link.com) stay below them, in the order added."""
+    path = os.path.join(out_dir, FILE_NAME)
+    order = _order_of(out_dir)
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    ranked = sorted(rows, key=lambda r: tuple(order.get(_order_key(r), (float("inf"), 0))))
+    if ranked != rows:
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(ranked)
+
+
+def write_row(out_dir, row, file_name=FILE_NAME, job=None):
+    """Add the row to the run's CSV (created with its header first). A product already in it is not added again.
+
+    job: the position of the page being captured in the run's list. A row given one is put in the sheet at
+    the place its screenshot has; a row without it (a tp-link.com lookup) goes after those.
+    """
     path = os.path.join(out_dir, file_name)
     key = (row["Model Name (SKU)"], row["Product Name"])
     with _LOCK:
@@ -128,6 +167,12 @@ def write_row(out_dir, row, file_name=FILE_NAME):
                 writer.writeheader()
             writer.writerow(row)
         _SEEN[path].add(key)
+        if job is not None and file_name == FILE_NAME:
+            order = _order_of(out_dir)
+            order[_order_key(row)] = [job, next(_TICKS)]
+            with open(os.path.join(out_dir, ORDER_FILE), "w", encoding="utf-8") as f:
+                json.dump(order, f)
+            _sort_sheet(out_dir)
         return True
 
 
@@ -137,5 +182,5 @@ def add_product(ctx, href, collection_url=""):
     feed = ctx.page.evaluate(FEED_JS, handle)
     dom = ctx.page.evaluate(PAGE_JS)
     row = build_row(feed, dom, collection_url, ctx.settings.get("export_campaign") or "")
-    if write_row(ctx.out_dir, row):
+    if write_row(ctx.out_dir, row, job=ctx.job):
         ctx.log(f"Product details added to {FILE_NAME}: {row['Product Name']}")

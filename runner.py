@@ -380,7 +380,7 @@ def _number_in_list_order(conn, run_id, out_dir, taken, first_seq):
                 continue
             seen.add(only_once)
         number += 1
-        new = re.sub(r"^\d+_", f"{number:03d}_", old)
+        new = re.sub(r"(^|/)\d+_", lambda m: f"{m.group(1)}{number:03d}_", old, count=1)   # also in a sub-folder
         renames.append((shot_id, number, old, new))
     # two steps, because a new name can still be taken by a file waiting for its own new name
     for shot_id, _, old, new in renames:
