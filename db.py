@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS url_groups (
     provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1,           -- off = no URL of the group is captured
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    profile TEXT NOT NULL DEFAULT 'gpc'           -- which URL list the group is part of; see PROFILES
 );
 CREATE TABLE IF NOT EXISTS provider_urls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -141,6 +142,12 @@ def page_types(provider_key):
 # Which price screenshots a product page gets. The two sets are separate; everything else is the same for both.
 CHECK_TYPES = {"basic": "Basic", "full": "Full checks"}
 
+# Every provider has one URL list per profile (the badges above the list), each with its own groups, rows,
+# order and switches. The first one is the list that existed before profiles; the others start as a copy of it.
+PROFILES = {"gpc": "GPC", "full": "Full checks"}
+DEFAULT_PROFILE = "gpc"
+ALL_PROFILES = "all"      # for a run: every list, one after the other
+
 RUN_NAME_MAX = 80
 
 
@@ -194,25 +201,62 @@ def get_db():
         conn.close()
 
 
-def default_group_id(conn, provider_id):
-    """The provider's first group; "General" is created if it has none."""
-    row = conn.execute("SELECT id FROM url_groups WHERE provider_id=? ORDER BY sort_order, id LIMIT 1",
-                       (provider_id,)).fetchone()
+def default_group_id(conn, provider_id, profile=DEFAULT_PROFILE):
+    """The first group of one of the provider's URL lists; "General" is created if the list has none."""
+    row = conn.execute("SELECT id FROM url_groups WHERE provider_id=? AND profile=? ORDER BY sort_order, id LIMIT 1",
+                       (provider_id, profile)).fetchone()
     if row:
         return row["id"]
-    return conn.execute("INSERT INTO url_groups (provider_id, name, sort_order) VALUES (?, 'General', 1)",
-                        (provider_id,)).lastrowid
+    return conn.execute("INSERT INTO url_groups (provider_id, profile, name, sort_order) VALUES (?, ?, 'General', 1)",
+                        (provider_id, profile)).lastrowid
 
 
-def get_urls(conn, provider_id, enabled_only=False):
-    """URLs in capture order: group by group, top to bottom."""
-    where = "u.provider_id=?"
+def ensure_profiles(conn, provider_id):
+    """Every URL list exists: one that has no groups yet starts as a copy of the default list."""
+    default_group_id(conn, provider_id)
+    have = {r[0] for r in conn.execute("SELECT DISTINCT profile FROM url_groups WHERE provider_id=?", (provider_id,))}
+    for profile in PROFILES:
+        if profile in have:
+            continue
+        for g in conn.execute("SELECT * FROM url_groups WHERE provider_id=? AND profile=?",
+                              (provider_id, DEFAULT_PROFILE)).fetchall():
+            gid = conn.execute(
+                "INSERT INTO url_groups (provider_id, profile, name, enabled, sort_order) VALUES (?,?,?,?,?)",
+                (provider_id, profile, g["name"], g["enabled"], g["sort_order"])).lastrowid
+            conn.execute(
+                "INSERT INTO provider_urls (provider_id, group_id, name, url, enabled, sort_order, accordion_shots, "
+                "slider_shots, page_type, colour, storage, check_type) "
+                "SELECT provider_id, ?, name, url, enabled, sort_order, accordion_shots, slider_shots, page_type, "
+                "colour, storage, check_type FROM provider_urls WHERE group_id=?", (gid, g["id"]))
+
+
+def get_urls(conn, provider_id, enabled_only=False, profile=None):
+    """URLs in capture order: group by group, top to bottom. profile = one URL list only; None = all rows."""
+    where, params = "u.provider_id=?", [provider_id]
     if enabled_only:
         where += " AND u.enabled=1 AND COALESCE(g.enabled, 1)=1"
+    if profile:
+        where += " AND COALESCE(g.profile, ?)=?"
+        params += [DEFAULT_PROFILE, profile]
     return conn.execute(
         "SELECT u.*, COALESCE(g.enabled, 1) AS group_enabled FROM provider_urls u "
         f"LEFT JOIN url_groups g ON g.id=u.group_id WHERE {where} "
-        "ORDER BY g.sort_order IS NULL, g.sort_order, g.id, u.sort_order, u.id", (provider_id,)).fetchall()
+        "ORDER BY g.sort_order IS NULL, g.sort_order, g.id, u.sort_order, u.id", params).fetchall()
+
+
+def urls_to_capture(conn, provider_id, profile):
+    """The enabled URLs of a run. For ALL_PROFILES: list after list, a row that is the same in two lists once."""
+    ensure_profiles(conn, provider_id)
+    if profile != ALL_PROFILES:
+        return [dict(r) for r in get_urls(conn, provider_id, True, profile)]
+    rows, seen = [], set()
+    for p in PROFILES:
+        found = [dict(r) for r in get_urls(conn, provider_id, True, p)]
+        same = lambda r: tuple(r[k] for k in ("name", "url", "page_type", "check_type", "colour", "storage",
+                                              "accordion_shots", "slider_shots"))
+        rows += [r for r in found if same(r) not in seen]
+        seen.update(same(r) for r in found)
+    return rows
 
 
 def _process_alive(pid):
@@ -237,6 +281,8 @@ def init_db():
     os.makedirs(SCREENSHOT_DIR, exist_ok=True)
     with get_db() as conn:
         conn.executescript(SCHEMA)
+        if "profile" not in {r["name"] for r in conn.execute("PRAGMA table_info(url_groups)")}:
+            conn.execute("ALTER TABLE url_groups ADD COLUMN profile TEXT NOT NULL DEFAULT 'gpc'")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(provider_urls)")}
         for col, default in (("accordion_shots", 1), ("slider_shots", 1), ("is_product", 0)):  # added later
             if col not in cols:

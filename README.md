@@ -97,7 +97,9 @@ The number is per run: two providers running at once with 2 browsers each open 4
 
 ## URL list
 
-URLs are kept in **groups** (for example one for products). Screenshots are taken in the order shown: group by group, top to bottom.
+Every provider has two URL lists, picked with the badges above the list: **GPC** and **Full checks**. Each list remembers its own groups, rows, order, what is ticked and the settings of every row; changing one does not change the other. **Start a capture** asks which list to capture, or **All** (both in one run; a row that is the same in both is captured once). On the command line: `--list gpc`, `--list full` or `--list all`.
+
+In a list, URLs are kept in **groups** (for example one for products). Screenshots are taken in the order shown: group by group, top to bottom.
 
 * Drag the handle to reorder rows, move a row to another group, or reorder groups. Groups can be collapsed.
 * Each group has its own "+ Add row". Unticking a group skips all its pages. A group can be deleted once it is empty.

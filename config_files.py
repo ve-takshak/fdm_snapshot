@@ -71,6 +71,8 @@ def provider_data(conn, provider):
     groups, by_id = [], {}
     for g in conn.execute("SELECT * FROM url_groups WHERE provider_id=? ORDER BY sort_order, id", (pid,)):
         by_id[g["id"]] = {"name": g["name"], "enabled": bool(g["enabled"]), "urls": []}
+        if g["profile"] != db.DEFAULT_PROFILE:
+            by_id[g["id"]] = {"profile": g["profile"], **by_id[g["id"]]}
         groups.append(by_id[g["id"]])
     for u in db.get_urls(conn, pid):
         row = {"name": u["name"], "url": u["url"], "page_type": u["page_type"]}
@@ -108,8 +110,11 @@ def _load_provider(conn, key, data):
         db.set_setting(conn, pid, k, v)
     position = 0
     for group_pos, group in enumerate(data.get("groups", []), 1):
-        gid = conn.execute("INSERT INTO url_groups (provider_id, name, enabled, sort_order) VALUES (?,?,?,?)",
-                           (pid, group["name"], int(group.get("enabled", True)), group_pos)).lastrowid
+        profile = group.get("profile", db.DEFAULT_PROFILE)
+        if profile not in db.PROFILES:
+            raise ValueError(f'unknown profile "{profile}"')
+        gid = conn.execute("INSERT INTO url_groups (provider_id, profile, name, enabled, sort_order) VALUES (?,?,?,?,?)",
+                           (pid, profile, group["name"], int(group.get("enabled", True)), group_pos)).lastrowid
         for url in group.get("urls", []):
             u = {**URL_DEFAULTS, "page_type": "standard", **url}
             position += 1

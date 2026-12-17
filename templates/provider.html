@@ -70,10 +70,12 @@
       {% else %}
       <form method="post" action="{{ url_for('start') }}">
         <input type="hidden" name="provider" value="{{ provider.key }}">
+        {% for sec in sections %}<input type="hidden" name="sec_{{ sec }}" value="1">{% endfor %}
         <div class="checks-stack">
-          {% for sec in sections %}
-            <label><input type="checkbox" name="sec_{{ sec }}" checked> {{ section_labels[sec] }}</label>
+          {% for key, text in profiles.items() %}
+            <label><input type="radio" name="list" value="{{ key }}" {{ 'checked' if key == profile }}> {{ text }} <span class="muted">({{ profile_counts[key] }} {{ 'URL' if profile_counts[key] == 1 else 'URLs' }})</span></label>
           {% endfor %}
+          <label><input type="radio" name="list" value="all"> All <span class="muted">(both, without duplicates)</span></label>
         </div>
         <div class="row">
           <label class="inline">Run name <input name="run_name" maxlength="80" placeholder="optional, e.g. iPhone 17 full check"></label>
@@ -228,6 +230,11 @@
     <div class="card-head">
       <div>
         <h2>URLs to capture</h2>
+        <nav class="filter-pills" aria-label="URL list" style="margin:8px 0">
+          {% for key, text in profiles.items() %}
+          <a class="pill-btn {{ 'active' if key == profile }}" {% if key == profile %}aria-current="page"{% endif %} href="{{ url_for('provider_detail', key=provider.key, list=key) }}#urls">{{ text }} <span class="pill-count">{{ profile_counts[key] }}</span></a>
+          {% endfor %}
+        </nav>
         <div class="muted">{{ enabled_count }} enabled of {{ urls|length }} configured pages &middot; screenshots are taken in this order, top to bottom</div>
       </div>
       <div class="gallery-controls">
@@ -360,7 +367,7 @@
   var saveBtn = document.getElementById('save-urls');
   var importDialog = document.getElementById('import-dialog');
   var importAction = "{{ url_for('import_urls', key=provider.key, group_id=0) }}";
-  var collapsedKey = "collapsed-url-groups-{{ provider.key }}";
+  var collapsedKey = "collapsed-url-groups-{{ provider.key }}-{{ profile }}";
   var deletedRows = [];
   var deletedGroups = [];
   var dirty = false;
@@ -595,7 +602,7 @@
   function save() {
     saveBtn.disabled = true;
     setStatus('Saving…', false);
-    fetch("{{ url_for('save_urls', key=provider.key) }}", {
+    fetch("{{ url_for('save_urls', key=provider.key, list=profile) }}", {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(collect())

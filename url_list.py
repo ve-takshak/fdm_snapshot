@@ -58,8 +58,8 @@ def sample_csv(provider_key=""):
 
 
 # ---- saving from the UI ---------------------------------------------------
-def save_layout(conn, provider_id, data):
-    """Store the whole list as shown on screen.
+def save_layout(conn, provider_id, data, profile=db.DEFAULT_PROFILE):
+    """Store one whole URL list (the list of `profile`) as shown on screen.
 
     data = {"groups": [{"id", "name", "enabled", "rows": [{"id", "name", "url", "enabled",
             "accordion", "slider", "page_type", "check_type", "colour", "storage"}]}],
@@ -68,8 +68,9 @@ def save_layout(conn, provider_id, data):
     """
     if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
         raise ValueError("Nothing to save.")
-    group_ids = {r["id"] for r in conn.execute("SELECT id FROM url_groups WHERE provider_id=?", (provider_id,))}
-    url_ids = {r["id"] for r in conn.execute("SELECT id FROM provider_urls WHERE provider_id=?", (provider_id,))}
+    group_ids = {r["id"] for r in conn.execute("SELECT id FROM url_groups WHERE provider_id=? AND profile=?",
+                                               (provider_id, profile))}
+    url_ids = {r["id"] for r in db.get_urls(conn, provider_id, profile=profile)}
     types = db.page_types(conn.execute("SELECT key FROM providers WHERE id=?", (provider_id,)).fetchone()["key"])
 
     for uid in data.get("deleted_rows") or []:
@@ -83,8 +84,8 @@ def save_layout(conn, provider_id, data):
         values = (title, int(bool(group.get("enabled"))), group_pos)
         gid = group.get("id")
         if gid is None:
-            gid = conn.execute("INSERT INTO url_groups (name, enabled, sort_order, provider_id) VALUES (?,?,?,?)",
-                               values + (provider_id,)).lastrowid
+            gid = conn.execute("INSERT INTO url_groups (name, enabled, sort_order, provider_id, profile) VALUES (?,?,?,?,?)",
+                               values + (provider_id, profile)).lastrowid
         elif gid in group_ids:
             conn.execute("UPDATE url_groups SET name=?, enabled=?, sort_order=? WHERE id=?", values + (gid,))
         else:

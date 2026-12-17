@@ -40,7 +40,7 @@ class BasicsTest(unittest.TestCase):
     def test_tesco_is_seeded_with_urls(self):
         with db.get_db() as conn:
             p = conn.execute("SELECT * FROM providers WHERE key='tesco'").fetchone()
-            urls = conn.execute("SELECT name, url FROM provider_urls WHERE provider_id=?", (p["id"],)).fetchall()
+            urls = db.get_urls(conn, p["id"], profile="gpc")
         self.assertEqual(p["base_url"], "https://www.tescomobile.com/")
         self.assertTrue(urls)
         self.assertEqual(len(urls), len(urls_of("tesco")))
@@ -1009,6 +1009,52 @@ class BasicsTest(unittest.TestCase):
             self.assertEqual(m["_menus"].call_count, menus, extra)
             self.assertEqual([c.args[0] for c in ctx.shot.call_args_list], shots, extra)
             ctx.record_error.assert_not_called()
+
+    def test_each_url_list_is_remembered_separately(self):
+        import config_files
+        path = os.path.join(db.CONFIG_DIR, "providers", "tesco.json")
+        with open(path, encoding="utf-8") as f:
+            original = f.read()
+        try:
+            self.assertEqual(self.client.get("/provider/tesco?list=full").status_code, 200)
+            with db.get_db() as conn:
+                pid = conn.execute("SELECT id FROM providers WHERE key='tesco'").fetchone()["id"]
+                gpc = [u["name"] for u in db.get_urls(conn, pid, profile="gpc")]
+                full = [u["name"] for u in db.get_urls(conn, pid, profile="full")]
+                self.assertEqual(gpc, full)  # starts as a copy
+                same = len(db.urls_to_capture(conn, pid, "all"))
+                self.assertEqual(same, len(db.urls_to_capture(conn, pid, "gpc")))  # nothing differs yet
+                groups = [dict(g) for g in conn.execute(
+                    "SELECT * FROM url_groups WHERE provider_id=? AND profile='full' ORDER BY sort_order, id", (pid,))]
+                rows = {g["id"]: [dict(u) for u in db.get_urls(conn, pid, profile="full") if u["group_id"] == g["id"]]
+                        for g in groups}
+
+            # in Full checks: reverse the first group and switch its new first page off
+            rows[groups[0]["id"]].reverse()
+            rows[groups[0]["id"]][0]["enabled"] = 0
+            payload = {"groups": [{"id": g["id"], "name": g["name"], "enabled": bool(g["enabled"]), "rows": [
+                dict(u, accordion=u["accordion_shots"], slider=u["slider_shots"]) for u in rows[g["id"]]]} for g in groups]}
+            reply = self.client.post("/provider/tesco/urls/save?list=full", json=payload)
+            self.assertEqual(reply.status_code, 200, reply.get_json())
+            # rows of one list cannot be saved into the other
+            self.assertEqual(self.client.post("/provider/tesco/urls/save?list=gpc", json=payload).status_code, 400)
+
+            with db.get_db() as conn:
+                after = db.get_urls(conn, pid, profile="full")
+                self.assertEqual(after[0]["name"], rows[groups[0]["id"]][0]["name"])
+                self.assertFalse(after[0]["enabled"])
+                self.assertEqual([u["name"] for u in db.get_urls(conn, pid, profile="gpc")], gpc)
+                # and it survives the config file being loaded again (another computer, after a git pull)
+                p = conn.execute("SELECT * FROM providers WHERE id=?", (pid,)).fetchone()
+                saved = config_files.provider_data(conn, p)
+                config_files._load_provider(conn, "tesco", saved)
+                self.assertEqual(config_files.provider_data(conn, p), saved)
+                self.assertFalse(db.get_urls(conn, pid, profile="full")[0]["enabled"])
+        finally:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(original)
+            with db.get_db() as conn:
+                config_files._load_provider(conn, "tesco", json.loads(original))
 
     def test_ee_is_a_separate_provider(self):
         with db.get_db() as conn:

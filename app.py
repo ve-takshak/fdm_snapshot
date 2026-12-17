@@ -79,6 +79,12 @@ def _provider_or_404(conn, key):
     return p
 
 
+def _profile_arg():
+    """The URL list the page is showing (?list=...)."""
+    profile = request.args.get("list", db.DEFAULT_PROFILE)
+    return profile if profile in db.PROFILES else db.DEFAULT_PROFILE
+
+
 def _checked(name):
     return "1" if request.form.get(name) else "0"
 
@@ -159,9 +165,8 @@ def settings_thumbs_status():
 def _load_provider_cards(conn):
     cards = []
     for p in conn.execute("SELECT * FROM providers ORDER BY name").fetchall():
-        n_urls = len(db.get_urls(conn, p["id"], enabled_only=True))
-        total_urls = conn.execute("SELECT COUNT(*) FROM provider_urls WHERE provider_id=?",
-                                  (p["id"],)).fetchone()[0]
+        n_urls = len(db.get_urls(conn, p["id"], enabled_only=True, profile=db.DEFAULT_PROFILE))
+        total_urls = len(db.get_urls(conn, p["id"], profile=db.DEFAULT_PROFILE))
         last = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 1",
                             (p["id"],)).fetchone()
         total = conn.execute("SELECT COUNT(*) FROM runs WHERE provider_id=?", (p["id"],)).fetchone()[0]
@@ -212,7 +217,10 @@ def start():
     key = request.form.get("provider", "")
     with db.get_db() as conn:
         provider = _provider_or_404(conn, key)
-    options = {}
+    profile = request.form.get("list", db.DEFAULT_PROFILE)
+    if profile not in db.PROFILES and profile != db.ALL_PROFILES:
+        abort(400)
+    options = {"profile": profile}
     chosen = [s for s in ALL_SECTIONS if request.form.get(f"sec_{s}")]
     if chosen and len(chosen) < len(ALL_SECTIONS):
         options["sections"] = chosen
@@ -259,10 +267,12 @@ def provider_detail(key):
                 config_files.save_provider(conn, pid)
                 flash("Settings saved.", "ok")
             return redirect(url_for("provider_detail", key=key) + "#settings")
-        db.default_group_id(conn, pid)  # there is always a group to add rows to
-        urls = db.get_urls(conn, pid)
+        db.ensure_profiles(conn, pid)  # every list exists, with a group to add rows to
+        profile = _profile_arg()
+        urls = db.get_urls(conn, pid, profile=profile)
         groups = [dict(g, urls=[u for u in urls if u["group_id"] == g["id"]]) for g in conn.execute(
-            "SELECT * FROM url_groups WHERE provider_id=? ORDER BY sort_order, id", (pid,))]
+            "SELECT * FROM url_groups WHERE provider_id=? AND profile=? ORDER BY sort_order, id", (pid, profile))]
+        profile_counts = {p: len(db.get_urls(conn, pid, enabled_only=True, profile=p)) for p in db.PROFILES}
         settings = db.get_settings(conn, pid)
         runs = conn.execute("SELECT * FROM runs WHERE provider_id=? ORDER BY id DESC LIMIT 20", (pid,)).fetchall()
         total_runs = conn.execute("SELECT COUNT(*) FROM runs WHERE provider_id=?", (pid,)).fetchone()[0]
@@ -283,7 +293,8 @@ def provider_detail(key):
     impl = get_provider(key)
     with db.get_db() as conn2:
         default_browsers = db.get_browser_count(conn2)
-    return render_template("provider.html", browsers_default_now=default_browsers, browsers_min=db.BROWSERS_MIN,
+    return render_template("provider.html", profile=profile, profiles=db.PROFILES, profile_counts=profile_counts,
+                           browsers_default_now=default_browsers, browsers_min=db.BROWSERS_MIN,
                            browsers_max=db.BROWSERS_MAX, provider=provider, urls=urls, groups=groups, s=settings, runs=runs, active=active,
                            PAGE_TYPES=db.page_types(key), product_options=impl.product_options,
                            product_export=getattr(impl, "product_export", False),
@@ -301,7 +312,7 @@ def save_urls(key):
     try:
         with db.get_db() as conn:  # not committed if anything is rejected
             pid = _provider_or_404(conn, key)["id"]
-            url_list.save_layout(conn, pid, request.get_json(silent=True))
+            url_list.save_layout(conn, pid, request.get_json(silent=True), _profile_arg())
             config_files.save_provider(conn, pid)
     except ValueError as exc:
         return jsonify(ok=False, error=str(exc)), 400
@@ -312,13 +323,15 @@ def save_urls(key):
 @app.route("/provider/<key>/groups/<int:group_id>/import", methods=["POST"])
 def import_urls(key, group_id):
     upload = request.files.get("file")
+    profile = db.DEFAULT_PROFILE
     try:
         with db.get_db() as conn:
             pid = _provider_or_404(conn, key)["id"]
-            group = conn.execute("SELECT name FROM url_groups WHERE id=? AND provider_id=?",
+            group = conn.execute("SELECT name, profile FROM url_groups WHERE id=? AND provider_id=?",
                                  (group_id, pid)).fetchone()
             if not group:
                 abort(404)
+            profile = group["profile"]
             if not upload or not upload.filename:
                 raise ValueError("Choose a CSV or Excel file first.")
             rows, repeated = url_list.parse_file(upload.filename, upload.read(), key)
@@ -331,7 +344,7 @@ def import_urls(key, group_id):
         flash(msg, "ok")
     except ValueError as exc:
         flash(f"Nothing was imported. {exc}", "error")
-    return redirect(url_for("provider_detail", key=key) + "#urls")
+    return redirect(url_for("provider_detail", key=key, list=profile) + "#urls")
 
 
 @app.route("/provider/<key>/urls/sample.csv")
@@ -544,15 +557,15 @@ def retry_step(run_id):
     shot_id = request.form.get("shot_id", type=int)
     with db.get_db() as conn:
         shot = conn.execute(
-            "SELECT s.section, s.url, s.label, r.provider_id, r.folder FROM screenshots s JOIN runs r ON r.id=s.run_id "
+            "SELECT s.section, s.url, s.label, r.provider_id, r.folder, r.options FROM screenshots s JOIN runs r ON r.id=s.run_id "
             "WHERE s.id=? AND s.run_id=? AND s.is_error=1", (shot_id, run_id)).fetchone()
         if not shot:
             abort(404)
         prov = conn.execute("SELECT key, base_url FROM providers WHERE id=?", (shot["provider_id"],)).fetchone()
-        all_urls = conn.execute("SELECT name, url FROM provider_urls WHERE provider_id=? ORDER BY id",
-                                (shot["provider_id"],)).fetchall()
-        rows = conn.execute("SELECT name, page_type FROM provider_urls WHERE provider_id=? AND url=? ORDER BY id",
-                            (shot["provider_id"], shot["url"])).fetchall()
+        # the URL list this run was started with
+        profile = json.loads(shot["options"] or "{}").get("profile") or db.DEFAULT_PROFILE
+        all_urls = db.get_urls(conn, shot["provider_id"], profile=None if profile == db.ALL_PROFILES else profile)
+        rows = sorted((u for u in all_urls if u["url"] == shot["url"]), key=lambda u: u["id"])
     # one URL can be listed several times (other colour / storage): the error label starts with the page name
     named = [r for r in rows if (shot["label"] or "").startswith(r["name"])]
     row = max(named, key=lambda r: len(r["name"])) if named else (rows[0] if rows else None)

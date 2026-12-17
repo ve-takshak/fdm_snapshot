@@ -218,7 +218,7 @@ input.wide { width: 100%; }
 input.small { width: 84px; }
 td input:not([type=checkbox]) { width: 100%; }
 label { display: block; font-size: 13px; font-weight: 500; color: #475569; }
-label input:not([type=checkbox]), label select { display: block; width: 100%; margin-top: 4px; color: #0f172a; }
+label input:not([type=checkbox]):not([type=radio]), label select { display: block; width: 100%; margin-top: 4px; color: #0f172a; }
 label.inline, label.inline input { display: inline-block; width: auto; }
 .checks { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0; }
 .checks label { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 400; color: #0f172a; cursor: pointer; }

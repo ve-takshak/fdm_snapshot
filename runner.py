@@ -189,7 +189,10 @@ def _execute(run_id, override_options=None, resume=False):
         settings = db.get_settings(conn, prov["id"])
         options = dict(override_options) if override_options is not None else json.loads(run["options"] or "{}")
         options["base_url"] = prov["base_url"]
-        urls = [dict(r) for r in db.get_urls(conn, prov["id"], enabled_only=True)]
+        # which URL list: a retry inside the run keeps the one the run was started with
+        profile = options.get("profile") or json.loads(run["options"] or "{}").get("profile") or db.DEFAULT_PROFILE
+        urls = db.urls_to_capture(conn, prov["id"], profile)
+        conn.commit()
         headless = options.get("headless")
         if headless is None:
             headless = settings.get("headless", "1") not in ("0", "")
@@ -315,7 +318,7 @@ def _execute(run_id, override_options=None, resume=False):
             finally:
                 own.close()
 
-        log(f"Starting {prov['name']} run (headless={bool(headless)}, browsers={browsers})")
+        log(f"Starting {prov['name']} run (list={db.PROFILES.get(profile, 'All')}, headless={bool(headless)}, browsers={browsers})")
         try:
             if browsers == 1:
                 browse(1)

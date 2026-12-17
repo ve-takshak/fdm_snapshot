@@ -15,6 +15,8 @@ def main():
     t.add_argument("--rebuild", action="store_true", help="regenerate thumbnails for all screenshots")
     r = sub.add_parser("run", help="run a capture")
     r.add_argument("provider")
+    r.add_argument("--list", dest="profile", choices=[*db.PROFILES, db.ALL_PROFILES], default=db.DEFAULT_PROFILE,
+                   help="which URL list to capture (default: gpc)")
     r.add_argument("--sections", help="what to capture: urls")
     r.add_argument("--pages", help='only these URL-list entries, by page name, e.g. "Sim only products,Clubcard"')
     r.add_argument("--name", default="", help="a label to tell this run apart in the lists")
@@ -43,7 +45,7 @@ def main():
     if not p:
         print(f"Unknown provider '{args.provider}'. Try: python cli.py list")
         return 2
-    options = {}
+    options = {"profile": args.profile}
     if args.sections:
         options["sections"] = [s.strip() for s in args.sections.split(",") if s.strip()]
         bad = [s for s in options["sections"] if s != "urls"]
